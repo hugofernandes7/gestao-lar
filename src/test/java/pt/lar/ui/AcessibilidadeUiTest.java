@@ -82,6 +82,7 @@ class AcessibilidadeUiTest extends BaseVisualTest {
 
     @Test
     void painelDeNota() throws Exception {
+        iniciarSessao(1, "1111");                                      // a nota exige sessão
         pagina.navigate(url("/tablet/utentes/" + quarto4.getId()));
         tocar(pagina.locator(".btn-nota").first());
         pagina.waitForSelector(".painel-nota textarea");

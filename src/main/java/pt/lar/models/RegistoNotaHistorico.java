@@ -24,17 +24,23 @@ public class RegistoNotaHistorico {
     private String nota;
     @Column(name = "alterado_em", nullable = false)
     private Instant alteradoEm;
+    /** Funcionária com sessão de PIN ao escrever (null = sem sessão). */
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "alterado_por")
+    private Funcionario alteradoPor;
 
     protected RegistoNotaHistorico() {}
 
-    public RegistoNotaHistorico(Registo registo, String nota, Instant alteradoEm) {
+    public RegistoNotaHistorico(Registo registo, String nota, Instant alteradoEm, Funcionario alteradoPor) {
         this.registo = registo;
         this.nota = nota;
         this.alteradoEm = alteradoEm;
+        this.alteradoPor = alteradoPor;
     }
 
     public Long getId() { return id; }
     public Registo getRegisto() { return registo; }
     public String getNota() { return nota; }
     public Instant getAlteradoEm() { return alteradoEm; }
+    public Funcionario getAlteradoPor() { return alteradoPor; }
 }

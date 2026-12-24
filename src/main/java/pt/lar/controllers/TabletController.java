@@ -1,6 +1,7 @@
 package pt.lar.controllers;
 
 import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpSession;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.ResponseEntity;
 import org.springframework.stereotype.Controller;
@@ -66,6 +67,11 @@ public class TabletController {
         this.fmt = fmt;
     }
 
+    /** Nota escrita mas não guardada, por a sessão de PIN ter acabado; volta a aparecer depois do PIN. */
+    record RascunhoNota(Long utenteId, Long registoId, String texto) implements java.io.Serializable {}
+
+    private static final String RASCUNHO = "lar.nota.rascunho";
+
     @GetMapping("/")
     String raiz() {
         return "redirect:/tablet";
@@ -111,10 +117,16 @@ public class TabletController {
      * um "&amp;registo=" num atributo HTML era lido pelo browser como "®isto=" e o pedido saía errado.
      */
     @GetMapping("/tablet/utentes/{id}/registos/{registoId}/nota")
-    String painelNota(@PathVariable Long id, @PathVariable Long registoId,
+    Object painelNota(@PathVariable Long id, @PathVariable Long registoId,
+                      @RequestHeader(value = "HX-Request", required = false) String htmx, HttpSession http,
                       @RequestAttribute(name = FUNCIONARIA, required = false) Funcionario por, Model model) {
+        if (por == null && definicoes.exige(Exigencia.OCORRENCIA)) return pedirAcessoPara(id, htmx != null, "nota-" + registoId);
+        if (http.getAttribute(RASCUNHO) instanceof RascunhoNota r) {      // só serve uma vez, e só para esta nota
+            http.removeAttribute(RASCUNHO);
+            if (r.registoId().equals(registoId) && r.utenteId().equals(id)) model.addAttribute("rascunhoNota", r.texto());
+        }
         model.addAttribute("f", ficha.montar(id, Painel.NOTA, null, registoId, FichaService.Aba.REGISTOS, por != null));
-        return "tablet/ficha :: conteudo";
+        return htmx != null ? "tablet/ficha :: conteudo" : "tablet/ficha";
     }
 
     @PostMapping("/tablet/utentes/{id}/banho")
@@ -315,8 +327,14 @@ public class TabletController {
     @PostMapping("/tablet/utentes/{id}/registos/{registoId}/nota")
     Object nota(@PathVariable Long id, @PathVariable Long registoId,
                 @RequestParam(defaultValue = "") String nota,
+                @RequestHeader(value = "HX-Request", required = false) String htmx, HttpSession http,
                 @RequestAttribute(name = FUNCIONARIA, required = false) Funcionario por, Model model) {
-        registos.nota(id, registoId, nota);
+        try {
+            registos.nota(id, registoId, nota, por);
+        } catch (SessaoNecessariaException e) {      // a sessão acabou enquanto escrevia: o texto não se pode perder
+            http.setAttribute(RASCUNHO, new RascunhoNota(id, registoId, nota));
+            return pedirAcessoPara(id, htmx != null, "nota-" + registoId);
+        }
         Mensagem m = Mensagem.info(nota.isBlank() ? "Nota removida." : "Nota guardada.");
         return resposta(id, Painel.NENHUM, m, por, model);
     }
@@ -360,7 +378,7 @@ public class TabletController {
         return pedirAcessoPara(utenteId, htmx, painel != null && painel != Painel.NENHUM ? painel.name().toLowerCase() : null);
     }
 
-    /** {@code painel}: o que reabrir depois do PIN (medicacao, queda, dor, saude) ou null para a ficha. */
+    /** {@code painel}: o que reabrir depois do PIN (medicacao, queda, dor, saude, nota-ID) ou null para a ficha. */
     private ResponseEntity<Void> pedirAcessoPara(Long utenteId, boolean htmx, String painel) {
         String destino = "/tablet/acesso?utente=" + utenteId + (painel != null ? "&painel=" + painel : "");
         return htmx

@@ -25,7 +25,7 @@ class RegrasTest {
     private static final LarProperties PROPS = new LarProperties("Europe/Lisbon",
             Map.of(Horario.MANHA, LocalTime.of(9, 0), Horario.ALMOCO, LocalTime.of(13, 0),
                     Horario.JANTAR, LocalTime.of(19, 0), Horario.DEITAR, LocalTime.of(22, 0)),
-            60, 48, SEM_REGISTO, new LarProperties.Sessao(2), new LarProperties.Demo("x"), new LarProperties.Refeicoes(null, 3), new LarProperties.Peso(new java.math.BigDecimal("5"), 30), new LarProperties.Hidratacao(null), new LarProperties.Vigilancia(java.util.List.of(1, 4, 8, 24), 30));
+            60, 48, SEM_REGISTO, new LarProperties.Sessao(2), new LarProperties.Demo("x"), new LarProperties.Refeicoes(null, 3), new LarProperties.Peso(new java.math.BigDecimal("5"), 30), new LarProperties.Hidratacao(null), new LarProperties.Vigilancia(java.util.List.of(1, 4, 8, 24), 30), new LarProperties.Medicacao(LocalTime.of(5, 0)));
 
     private static Instant lisboa(String dataHora) {
         return LocalDateTime.parse(dataHora).atZone(LISBOA).toInstant();
@@ -88,11 +88,28 @@ class RegrasTest {
 
         @Test
         void oDiaContaEmHoraDeLisboaEVerao() {
-            // 15/07/2026 23:30 UTC = 16/07 00:30 em Lisboa (WEST): o "hoje" já é dia 16 e o Deitar de hoje ainda não chegou.
+            // 15/07/2026 23:30 UTC = 16/07 00:30 em Lisboa (WEST): o "hoje" já é dia 16, mas a medicação ainda é a de dia 15.
             Instant agora = Instant.parse("2026-07-15T23:30:00Z");
             Regras r = regrasCom(agora);
             assertThat(r.hoje().toString()).isEqualTo("2026-07-16");
-            assertThat(r.emAtraso(plano(Horario.DEITAR, "2026-06-01T08:00"), false, agora)).isFalse();
+            assertThat(r.diaDaMedicacao(agora).toString()).isEqualTo("2026-07-15");
+            assertThat(r.emAtraso(plano(Horario.DEITAR, "2026-06-01T08:00"), false, agora)).isTrue();
+        }
+
+        @Test
+        void oDiaDeMedicacaoMudaAsCincoDaManha() {
+            Regras r = regrasCom(lisboa("2026-11-04T12:00"));
+            assertThat(r.diaDaMedicacao(lisboa("2026-11-03T23:59")).toString()).isEqualTo("2026-11-03");
+            assertThat(r.diaDaMedicacao(lisboa("2026-11-04T00:10")).toString()).isEqualTo("2026-11-03");
+            assertThat(r.diaDaMedicacao(lisboa("2026-11-04T04:59:59")).toString()).isEqualTo("2026-11-03");
+            assertThat(r.diaDaMedicacao(lisboa("2026-11-04T05:00")).toString()).isEqualTo("2026-11-04");
+        }
+
+        @Test
+        void umHorarioAntesDoInicioDoDiaDeMedicacaoERecusadoNoArranque() {
+            org.assertj.core.api.Assertions.assertThatThrownBy(() -> new LarProperties("Europe/Lisbon",
+                    Map.of(Horario.MANHA, LocalTime.of(4, 30)), 60, 48, SEM_REGISTO, null, null, null, null, null, null,
+                    new LarProperties.Medicacao(LocalTime.of(5, 0)))).isInstanceOf(IllegalArgumentException.class);
         }
     }
 
@@ -121,7 +138,7 @@ class RegrasTest {
         @Test
         void aJanelaVemDaConfiguracao() {
             LarProperties vinteQuatro = new LarProperties("Europe/Lisbon", PROPS.horarios(), 60, 24,
-                    SEM_REGISTO, new LarProperties.Sessao(2), new LarProperties.Demo("x"), new LarProperties.Refeicoes(null, 3), new LarProperties.Peso(new java.math.BigDecimal("5"), 30), new LarProperties.Hidratacao(null), new LarProperties.Vigilancia(java.util.List.of(1, 4, 8, 24), 30));
+                    SEM_REGISTO, new LarProperties.Sessao(2), new LarProperties.Demo("x"), new LarProperties.Refeicoes(null, 3), new LarProperties.Peso(new java.math.BigDecimal("5"), 30), new LarProperties.Hidratacao(null), new LarProperties.Vigilancia(java.util.List.of(1, 4, 8, 24), 30), new LarProperties.Medicacao(LocalTime.of(5, 0)));
             Regras r = new Regras(Clock.fixed(agora, LISBOA), vinteQuatro);
             assertThat(r.ocorrenciaRecente(lisboa("2026-11-02T11:59"), agora)).isFalse();
             assertThat(r.ocorrenciaRecente(lisboa("2026-11-02T12:01"), agora)).isTrue();

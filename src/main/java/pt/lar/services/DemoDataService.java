@@ -474,7 +474,7 @@ public class DemoDataService {
         r.setNota(nota);
         r = registos.save(r);
         if (nota != null) {                                   // primeira versão da nota, como se fosse escrita na hora
-            notas.save(new RegistoNotaHistorico(r, nota, quando.plusSeconds(90)));
+            notas.save(new RegistoNotaHistorico(r, nota, quando.plusSeconds(90), null));
         }
         return r;
     }

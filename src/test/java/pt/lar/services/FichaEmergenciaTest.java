@@ -134,7 +134,7 @@ class FichaEmergenciaTest extends BaseIntegracaoTest {
     void incluiQuedasEDoresDosUltimosDiasComNotaEIgnoraAsAnuladasEAsAntigas() throws Exception {
         var ana = funcionaria(1, "Ana Ferreira", "1111");
         var queda = registoService.queda(maria.getId(), true, ana).registo();
-        registoService.nota(maria.getId(), queda.getId(), "Bateu com a cabeça");
+        registoService.nota(maria.getId(), queda.getId(), "Bateu com a cabeça", ana);
         var dor = registoService.dor(maria.getId(), "PEITO", ana).registo();
         registoService.desfazerNoTablet(dor.getId(), ana);                   // anulada: não entra
 

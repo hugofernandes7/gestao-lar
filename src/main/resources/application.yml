@@ -45,6 +45,8 @@ lar:
     JANTAR: "19:00"
     DEITAR: "22:00"
   atraso-minutos: 60
+  medicacao:
+    inicio-dia: "05:00"        # até esta hora as tomas ainda contam para a véspera (tem de ser antes do 1.º horário)
   ocorrencia-horas: 48
   # Registos que exigem sessão de PIN (editável no /admin → Definições; o valor guardado lá prevalece).
   # toma=true é obrigatório enquanto o painel de Medicação exigir sessão: com false continua a pedir PIN.

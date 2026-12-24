@@ -79,8 +79,10 @@ public class AdminUtenteController {
     }
 
     private final UtenteAdminService servico;
+    private final pt.lar.services.TomasEmFaltaService tomasEmFalta;
 
-    public AdminUtenteController(UtenteAdminService servico) {
+    public AdminUtenteController(UtenteAdminService servico, pt.lar.services.TomasEmFaltaService tomasEmFalta) {
+        this.tomasEmFalta = tomasEmFalta;
         this.servico = servico;
     }
 
@@ -93,6 +95,9 @@ public class AdminUtenteController {
     String lista(@RequestParam(defaultValue = "false") boolean inativos, Model model) {
         model.addAttribute("utentes", servico.listar(inativos));
         model.addAttribute("inativos", inativos);
+        LocalDate dia = tomasEmFalta.ultimoDiaFechado();
+        model.addAttribute("diaFaltas", dia);
+        model.addAttribute("faltasOntem", tomasEmFalta.doDia(dia, null).size());
         model.addAttribute("menu", "utentes");
         return "admin/utentes";
     }

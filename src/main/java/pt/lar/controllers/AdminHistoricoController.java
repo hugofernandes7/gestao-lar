@@ -25,9 +25,12 @@ public class AdminHistoricoController {
     private final UtenteAdminService utentes;
     private final UtilizadorGestaoRepository utilizadores;
     private final Regras regras;
+    private final pt.lar.services.TomasEmFaltaService tomasEmFalta;
 
     public AdminHistoricoController(HistoricoService historico, RegistoService registos, UtenteAdminService utentes,
-                                    UtilizadorGestaoRepository utilizadores, Regras regras) {
+                                    UtilizadorGestaoRepository utilizadores, Regras regras,
+                                    pt.lar.services.TomasEmFaltaService tomasEmFalta) {
+        this.tomasEmFalta = tomasEmFalta;
         this.historico = historico;
         this.registos = registos;
         this.utentes = utentes;
@@ -42,6 +45,8 @@ public class AdminHistoricoController {
                      Model model) {
         LocalDate d = dia != null ? dia : regras.hoje();
         model.addAttribute("linhas", historico.listar(d, utente, tipo));
+        model.addAttribute("faltas", tipo == null || tipo == pt.lar.models.TipoRegisto.TOMA
+                ? tomasEmFalta.doDia(d, utente) : java.util.List.of());
         model.addAttribute("utentes", utentes.listar(true));
         model.addAttribute("utenteSel", utente);
         model.addAttribute("tipos", pt.lar.models.TipoRegisto.values());

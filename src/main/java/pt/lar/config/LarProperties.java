@@ -21,7 +21,25 @@ public record LarProperties(
         @DefaultValue Refeicoes refeicoes,
         @DefaultValue Peso peso,
         @DefaultValue Hidratacao hidratacao,
-        @DefaultValue Vigilancia vigilancia) {
+        @DefaultValue Vigilancia vigilancia,
+        @DefaultValue Medicacao medicacao) {
+
+    public LarProperties {
+        if (horarios != null && medicacao != null) {
+            horarios.forEach((h, hora) -> {
+                if (hora.isBefore(medicacao.inicioDia())) {
+                    throw new IllegalArgumentException("lar.horarios." + h + " (" + hora
+                            + ") não pode ser antes de lar.medicacao.inicio-dia (" + medicacao.inicioDia() + ")");
+                }
+            });
+        }
+    }
+
+    /**
+     * O dia de medicação começa a {@code inicioDia} e não à meia-noite: uma toma das 22:00 dada às 00:10 ainda é da
+     * véspera. Tem de ser antes do primeiro horário.
+     */
+    public record Medicacao(@DefaultValue("05:00") LocalTime inicioDia) {}
 
     /** Que registos exigem sessão de PIN (valores por defeito; editáveis no /admin, página "Definições"). */
     public record Registo(@DefaultValue ExigeSessao exigeSessao) {}

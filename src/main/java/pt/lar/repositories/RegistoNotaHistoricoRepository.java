@@ -10,7 +10,7 @@ public interface RegistoNotaHistoricoRepository extends JpaRepository<RegistoNot
 
     /** Versões por ordem cronológica (da primeira à mais recente). */
     @Query("""
-            select h from RegistoNotaHistorico h
+            select h from RegistoNotaHistorico h left join fetch h.alteradoPor
             where h.registo.id in :registoIds
             order by h.alteradoEm asc, h.id asc
             """)

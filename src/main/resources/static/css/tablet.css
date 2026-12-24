@@ -185,6 +185,8 @@ textarea::placeholder { color: var(--cinza); opacity: 1; }
 .pendente .ic { width: 1.1rem; height: 1.1rem; }
 .feito { display: inline-flex; align-items: center; gap: .3rem; color: var(--verde); font-weight: 700; font-size: 1.05rem; }
 .btn-dado { min-height: 3.5rem; min-width: 7rem; border-radius: 16px; }
+.faltas-anteriores { display: flex; flex-direction: column; gap: .15rem; margin-bottom: .6rem; }
+.madrugada, .rascunho, .faltas-anteriores { padding: .6rem .8rem; border-left: 6px solid #1f5f8b; background: #e3ecf4; color: #0e2b4a; border-radius: 6px; }
 .rodape-plano { font-size: .9rem; color: var(--cinza); }
 .vazio { color: var(--cinza); font-size: 1.05rem; }
 .etiqueta-atraso .ic { width: 1rem; height: 1rem; }

@@ -144,7 +144,7 @@ public class RegistoService {
                 .filter(p -> p.isAtivo() && p.getUtente().getId().equals(utenteId))
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
         Instant agora = clock.instant();
-        LocalDate dia = regras.diaDe(agora);
+        LocalDate dia = regras.diaDaMedicacao(agora);
         Optional<Registo> existente = registos.findFirstByMedicacaoPlanoIdAndTipoAndDiaAndAnuladoFalse(planoId, TipoRegisto.TOMA, dia);
         if (existente.isPresent()) return new Resultado(existente.get(), false);
         try {
@@ -314,16 +314,23 @@ public class RegistoService {
 
     @Transactional
     public void nota(Long utenteId, Long registoId, String texto) {
+        nota(utenteId, registoId, texto, null);
+    }
+
+    /** Segue a exigência de sessão do tipo do registo (queda/dor). Cada versão guarda quem a escreveu. */
+    @Transactional
+    public void nota(Long utenteId, Long registoId, String texto, Funcionario por) {
         Registo r = registos.findById(registoId)
                 .filter(x -> x.getUtente().getId().equals(utenteId))
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
+        exigirSessao(utenteId, r.getTipo(), por);
         if (r.isAnulado() || !r.getTipo().isOcorrencia()) return;   // sem limite de tempo; só quedas/dores
         String t = texto == null ? "" : texto.strip();
         if (t.length() > MAX_NOTA) t = t.substring(0, MAX_NOTA);
         String nova = t.isEmpty() ? null : t;
         if (java.util.Objects.equals(nova, r.getNota())) return;      // nada mudou: não cria versão
         r.setNota(nova);
-        notas.save(new RegistoNotaHistorico(r, nova, clock.instant()));   // guarda esta versão (null = nota removida)
+        notas.save(new RegistoNotaHistorico(r, nova, clock.instant(), por));   // guarda esta versão (null = nota removida)
     }
 
     public Long utenteDoRegisto(Long registoId) {

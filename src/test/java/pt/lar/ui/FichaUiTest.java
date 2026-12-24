@@ -143,6 +143,28 @@ class FichaUiTest extends BaseUiTest {
         assertThat(pagina.locator(".hoje")).containsText("a escrever devagar");
     }
 
+    @Test
+    void notaEscritaComASessaoTerminadaNaoSePerdeEPedePin() {
+        sessaoRapida();
+        Utente u = utente("Maria Silva");
+        pagina.navigate(url("/tablet/utentes/" + u.getId()));
+        tocar(botao("Queda"));
+        tocar(botao("Sem lesão"));
+        tocar(botao("Adicionar nota"));
+        assertThat(caixaDeNota()).isFocused();
+        caixaDeNota().fill("Caiu ao levantar-se da cama");
+        relogio.avancar(java.time.Duration.ofMinutes(3));      // a sessão (2 min) acaba enquanto escreve
+        tocar(botao("Guardar"));
+
+        pagina.waitForURL(x -> x.contains("/tablet/acesso"));
+        org.assertj.core.api.Assertions.assertThat(notaGuardada(u, TipoRegisto.QUEDA)).isEmpty();
+        entrarComPin(1, "1111");
+        assertThat(caixaDeNota()).hasValue("Caiu ao levantar-se da cama");
+        tocar(botao("Guardar"));
+        assertThat(pagina.locator(".mensagem")).containsText("Nota guardada.");
+        org.assertj.core.api.Assertions.assertThat(notaGuardada(u, TipoRegisto.QUEDA)).isEqualTo("Caiu ao levantar-se da cama");
+    }
+
     // ---- nota pela secção "Hoje" (mais tarde, depois dos 10 s) ------------------------------
 
     @Test

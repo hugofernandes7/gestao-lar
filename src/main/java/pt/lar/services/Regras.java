@@ -29,6 +29,18 @@ public class Regras {
         return instante.atZone(clock.getZone()).toLocalDate();
     }
 
+    /** Dia a que pertence uma toma dada neste instante: até {@code lar.medicacao.inicio-dia} ainda é a véspera. */
+    public LocalDate diaDaMedicacao(Instant instante) {
+        var local = instante.atZone(clock.getZone());
+        return local.toLocalTime().isBefore(props.medicacao().inicioDia())
+                ? local.toLocalDate().minusDays(1) : local.toLocalDate();
+    }
+
+    /** Já passou a tolerância de atraso desta toma. */
+    public boolean passouDaHora(Horario horario, LocalDate dia, Instant agora) {
+        return agora.isAfter(instanteDaToma(horario, dia).plus(Duration.ofMinutes(props.atrasoMinutos())));
+    }
+
     /** Instante em que a toma do dia {@code dia} deve ser dada. */
     public Instant instanteDaToma(Horario horario, LocalDate dia) {
         return dia.atTime(props.horaDe(horario)).atZone(clock.getZone()).toInstant();
@@ -44,13 +56,14 @@ public class Regras {
     }
 
     /**
-     * Toma em atraso: hoje, sem registo ativo, e hora atual estritamente depois de horário + atraso.
+     * Toma em atraso: no dia de medicação atual, sem registo ativo, e hora atual estritamente depois de horário + atraso.
      * Um plano criado depois do horário de hoje não conta como atraso (a toma já não lhe dizia respeito).
      */
     public boolean emAtraso(MedicacaoPlano plano, boolean tomaDada, Instant agora) {
         if (tomaDada || !plano.isAtivo()) return false;
-        Instant horaToma = instanteDaToma(plano.getHorario(), diaDe(agora));
+        LocalDate dia = diaDaMedicacao(agora);
+        Instant horaToma = instanteDaToma(plano.getHorario(), dia);
         if (!plano.getCriadoEm().isBefore(horaToma)) return false;
-        return agora.isAfter(horaToma.plus(Duration.ofMinutes(props.atrasoMinutos())));
+        return passouDaHora(plano.getHorario(), dia, agora);
     }
 }

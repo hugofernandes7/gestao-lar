@@ -2,6 +2,8 @@ package pt.lar.services;
 
 import java.time.Clock;
 import java.time.Instant;
+import java.time.LocalDate;
+import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.EnumMap;
@@ -122,6 +124,9 @@ public class FichaService {
         }
     }
 
+    /** Tomas do dia de medicação anterior que ficaram sem registo: no topo do painel de medicação (sempre com PIN). */
+    public record FaltasAnteriores(String dia, List<TomasEmFaltaService.Falta> linhas) {}
+
     /** Separador "Sobre mim". */
     public record SobreMim(String tratamento, String gostos) {}
 
@@ -130,11 +135,14 @@ public class FichaService {
                         String notaAtual, Aba aba, Atencao atencao, SobreMim sobre,
                         List<SaudeService.CartaoCondicao> saude, String textoRefeicao, PainelRefeicao refeicao,
                         PesoService.Resumo peso, VigilanciaService.Proxima vigilancia, String textoHidratacao,
-                        PainelHidratacao hidratacao) {
+                        PainelHidratacao hidratacao, String avisoMadrugada,
+                        FaltasAnteriores faltasAnteriores) {
         public List<LocalDor> locaisDor() {
             return List.of(LocalDor.values());
         }
     }
+
+    private static final DateTimeFormatter DIA = DateTimeFormatter.ofPattern("dd/MM");
 
     private final UtenteRepository utentes;
     private final RegistoRepository registos;
@@ -149,11 +157,14 @@ public class FichaService {
     private final PesoService pesos;
     private final VigilanciaService vigilanciaService;
     private final HidratacaoService hidratacaoService;
+    private final TomasEmFaltaService tomasEmFalta;
 
     public FichaService(UtenteRepository utentes, RegistoRepository registos, MedicacaoPlanoRepository planos,
                         Regras regras, Formatos fmt, Clock clock, pt.lar.config.LarProperties props,
                         PerfilService perfis, SaudeService saudeService, RefeicaoService refeicoes, PesoService pesos,
-                        VigilanciaService vigilanciaService, HidratacaoService hidratacaoService) {
+                        VigilanciaService vigilanciaService, HidratacaoService hidratacaoService,
+                        TomasEmFaltaService tomasEmFalta) {
+        this.tomasEmFalta = tomasEmFalta;
         this.hidratacaoService = hidratacaoService;
         this.vigilanciaService = vigilanciaService;
         this.refeicoes = refeicoes;
@@ -214,10 +225,19 @@ public class FichaService {
                 .map(r -> new Aviso(textoAviso(r)))
                 .toList();
 
-        List<Registo> doDia = registos.findByUtenteIdAndDiaAndAnuladoFalseOrderByDataHoraAsc(utenteId, regras.diaDe(agora));
+        // As tomas têm o seu próprio dia (até às 05:00 ainda é a véspera). A secção «Hoje» é do dia civil: junta uma toma
+        // da véspera dada já depois da meia-noite, e deixa de fora as da véspera dadas ontem.
+        LocalDate hojeCivil = regras.diaDe(agora);
+        LocalDate diaMedicacao = regras.diaDaMedicacao(agora);
+        List<Registo> tomasDaVespera = registos.findByUtenteIdAndDiaAndAnuladoFalseOrderByDataHoraAsc(utenteId, hojeCivil.minusDays(1))
+                .stream().filter(r -> r.getTipo() == TipoRegisto.TOMA).toList();
+        List<Registo> doDia = new ArrayList<>(registos.findByUtenteIdAndDiaAndAnuladoFalseOrderByDataHoraAsc(utenteId, hojeCivil));
+        List<Registo> tomas = diaMedicacao.equals(hojeCivil) ? List.copyOf(doDia) : tomasDaVespera;
+        tomasDaVespera.stream().filter(r -> regras.diaDe(r.getDataHora()).equals(hojeCivil)).forEach(doDia::add);
+        doDia.sort(Comparator.comparing(Registo::getDataHora));
         Registo banho = doDia.stream().filter(r -> r.getTipo() == TipoRegisto.BANHO).findFirst().orElse(null);
         Map<Long, Registo> tomasDadas = new HashMap<>();
-        for (Registo r : doDia) {
+        for (Registo r : tomas) {
             if (r.getTipo() == TipoRegisto.TOMA && r.getMedicacaoPlano() != null) {
                 tomasDadas.put(r.getMedicacaoPlano().getId(), r);
             }
@@ -310,7 +330,16 @@ public class FichaService {
                 registoNota, notaAtual, aba, atencao, sobre,
                 aba == Aba.SAUDE ? saudeService.cartoes(utenteId) : null, textoRefeicao, painelRefeicao,
                 aba == Aba.SAUDE ? pesos.resumo(utenteId).orElse(null) : null, proximaVigilancia,
-                textoHidratacao, painelHidratacao);
+                textoHidratacao, painelHidratacao, diaMedicacao.equals(hojeCivil) ? null
+                        : "Até às " + props.medicacao().inicioDia() + " esta ainda é a medicação de ontem ("
+                                + DIA.format(diaMedicacao) + ").",
+                painel == Painel.MEDICACAO ? faltasAnteriores(utenteId) : null);
+    }
+
+    private FaltasAnteriores faltasAnteriores(Long utenteId) {
+        LocalDate dia = tomasEmFalta.ultimoDiaFechado();
+        List<TomasEmFaltaService.Falta> linhas = tomasEmFalta.doDia(dia, utenteId);
+        return linhas.isEmpty() ? null : new FaltasAnteriores(DIA.format(dia), linhas);
     }
 
     private Atencao atencao(UtentePerfil p, List<String> avisosAcao, List<String> alertas) {

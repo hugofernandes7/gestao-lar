@@ -27,6 +27,22 @@
         <button type="submit" class="botao">Filtrar</button>
     </form>
 
+    <section class="em-falta" th:unless="${faltas.isEmpty()}">
+        <h2 th:text="${'Medicação sem registo (' + faltas.size() + ')'}">Medicação sem registo (2)</h2>
+        <p class="suave">Estava prescrita, passou a hora e ninguém registou. Pode não ter sido dada, ou ter sido dada sem registar.</p>
+        <table class="tabela">
+            <thead><tr><th>Prevista</th><th>Quarto</th><th>Utente</th><th>Medicação</th></tr></thead>
+            <tbody>
+            <tr th:each="x : ${faltas}">
+                <td th:text="${x.horario().etiqueta + ' · ' + x.hora()}">Deitar · 22:00</td>
+                <td th:text="${x.quarto()}">1</td>
+                <td th:text="${x.utente()}">Nome</td>
+                <td th:text="${x.descricao()}">Paracetamol 1 g</td>
+            </tr>
+            </tbody>
+        </table>
+    </section>
+
     <p class="suave" th:if="${linhas.isEmpty()}">Sem registos neste dia.</p>
     <table class="tabela" th:unless="${linhas.isEmpty()}">
         <thead><tr><th>Hora</th><th>Utente</th><th>Tipo</th><th>Detalhe</th><th>Quem</th><th>Nota</th><th>Estado</th><th class="acoes"></th></tr></thead>
@@ -47,6 +63,7 @@
                             <span class="quando" th:text="${v.quando()}">03/11/2026 10:00</span>
                             <span th:if="${v.texto() != null}" th:text="${v.texto()}">texto</span>
                             <em th:if="${v.texto() == null}">(nota removida)</em>
+                            <span class="suave" th:if="${v.quem() != null}" th:text="${'por ' + v.quem()}">por Ana (nº 1)</span>
                         </li>
                     </ol>
                 </details>

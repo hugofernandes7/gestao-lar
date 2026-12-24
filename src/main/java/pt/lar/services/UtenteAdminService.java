@@ -1,6 +1,7 @@
 package pt.lar.services;
 
 import java.io.IOException;
+import java.time.Clock;
 import java.time.LocalDate;
 import java.util.List;
 import org.springframework.http.HttpStatus;
@@ -10,6 +11,8 @@ import org.springframework.web.multipart.MultipartFile;
 import org.springframework.web.server.ResponseStatusException;
 import pt.lar.models.Sexo;
 import pt.lar.models.Utente;
+import pt.lar.models.UtenteInatividade;
+import pt.lar.repositories.UtenteInatividadeRepository;
 import pt.lar.repositories.UtenteRepository;
 
 @Service
@@ -17,8 +20,13 @@ public class UtenteAdminService {
 
     private final UtenteRepository utentes;
     private final FotoService fotos;
+    private final UtenteInatividadeRepository inatividades;
+    private final Clock clock;
 
-    public UtenteAdminService(UtenteRepository utentes, FotoService fotos) {
+    public UtenteAdminService(UtenteRepository utentes, FotoService fotos, UtenteInatividadeRepository inatividades,
+                              Clock clock) {
+        this.inatividades = inatividades;
+        this.clock = clock;
         this.utentes = utentes;
         this.fotos = fotos;
     }
@@ -88,7 +96,11 @@ public class UtenteAdminService {
 
     @Transactional
     public void definirAtivo(Long id, boolean ativo) {
-        obter(id).setAtivo(ativo);
+        Utente u = obter(id);
+        if (u.isAtivo() == ativo) return;
+        u.setAtivo(ativo);
+        if (ativo) inatividades.findByUtenteIdAndFimIsNull(id).ifPresent(i -> i.terminar(clock.instant()));
+        else inatividades.save(new UtenteInatividade(u, clock.instant()));
     }
 
     private static String vazioParaNulo(String s) {

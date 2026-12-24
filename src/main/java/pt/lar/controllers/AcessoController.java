@@ -73,6 +73,7 @@ public class AcessoController {
         if (utenteId == null || utentes.findById(utenteId).filter(u -> u.isAtivo()).isEmpty()) return "/tablet";
         String base = "/tablet/utentes/" + utenteId;
         if ("saude".equals(painel)) return base + "?aba=saude";
+        if (painel != null && painel.matches("nota-\\d{1,18}")) return base + "/registos/" + painel.substring(5) + "/nota";
         return base + (painel != null && java.util.Set.of("medicacao", "queda", "dor", "refeicao", "vigilancia").contains(painel) ? "?painel=" + painel : "");
     }
 }

@@ -16,8 +16,8 @@ import pt.lar.repositories.RegistoRepository;
 @Transactional(readOnly = true)
 public class HistoricoService {
 
-    /** Uma versão da nota; {@code texto == null} significa "nota removida". */
-    public record VersaoNota(String quando, String texto) {}
+    /** Uma versão da nota; {@code texto == null} significa "nota removida"; {@code quem == null}, sem sessão de PIN. */
+    public record VersaoNota(String quando, String texto, String quem) {}
 
     /** Linha do histórico. {@code quem} = funcionária com sessão de PIN ao registar (null = sem sessão). {@code anuladoPor} é "Tablet (sem identificação)" quando anulado no tablet. */
     public record Linha(Long id, String hora, String utente, String tipo, String descricao, String quem, String nota,
@@ -29,9 +29,11 @@ public class HistoricoService {
     private final Formatos fmt;
 
     private final VigilanciaService vigilancia;
+    private final Regras regras;
 
     public HistoricoService(RegistoRepository registos, RegistoNotaHistoricoRepository notas, Formatos fmt,
-                            VigilanciaService vigilancia) {
+                            VigilanciaService vigilancia, Regras regras) {
+        this.regras = regras;
         this.vigilancia = vigilancia;
         this.registos = registos;
         this.notas = notas;
@@ -61,7 +63,8 @@ public class HistoricoService {
     }
 
     private VersaoNota paraVersao(RegistoNotaHistorico h) {
-        return new VersaoNota(fmt.dataHora(h.getAlteradoEm()), h.getNota());
+        return new VersaoNota(fmt.dataHora(h.getAlteradoEm()), h.getNota(),
+                h.getAlteradoPor() == null ? null : h.getAlteradoPor().etiqueta());
     }
 
     private Linha paraLinha(Registo r, List<VersaoNota> versoesNota, String textoVigilancia) {
@@ -87,7 +90,9 @@ public class HistoricoService {
         };
         String por = !r.isAnulado() ? null
                 : r.getAnuladoPor() != null ? r.getAnuladoPor().getNome() : "Tablet (sem identificação)";
-        return new Linha(r.getId(), fmt.hora(r.getDataHora()), r.getUtente().getNome(), tipo, descricao,
+        // uma toma da noite dada depois da meia-noite pertence à véspera
+        String hora = fmt.hora(r.getDataHora()) + (regras.diaDe(r.getDataHora()).isAfter(r.getDia()) ? " (dia seguinte)" : "");
+        return new Linha(r.getId(), hora, r.getUtente().getNome(), tipo, descricao,
                 r.getRealizadoPor() == null ? null : r.getRealizadoPor().etiqueta(), r.getNota(), r.isAnulado(), por, fmt.dataHora(r.getAnuladoEm()), versoesNota,
                 r.getSubstituiId() != null);
     }

@@ -46,7 +46,7 @@ public class GrelhaService {
                 .map(r -> r.getUtente().getId())
                 .collect(Collectors.toSet());
 
-        Set<Long> tomasDadas = new HashSet<>(registos.planosComTomaNoDia(regras.diaDe(agora)));
+        Set<Long> tomasDadas = new HashSet<>(registos.planosComTomaNoDia(regras.diaDaMedicacao(agora)));
         Set<Long> comAtraso = planos.findAtivos().stream()
                 .filter(p -> regras.emAtraso(p, tomasDadas.contains(p.getId()), agora))
                 .map(p -> p.getUtente().getId())

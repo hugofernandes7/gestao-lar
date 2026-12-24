@@ -307,12 +307,18 @@ Se usares outra rede, é o IPv4 do adaptador ligado a essa rede.
     uma versão com a hora (`registo_nota_historico`). No histórico, "Versões da nota (n)" mostra todas, da mais
     antiga à mais recente, incluindo "(nota removida)" e também nas ocorrências anuladas.
 
+- **Medicação sem registo:** se no dia de medicação anterior ficaram tomas por registar, a página Utentes avisa e leva ao
+  histórico desse dia, que as lista (horário, quarto, utente, medicamento). No tablet, o painel
+  de Medicação do utente (com PIN) mostra no topo «Sem registo em 03/11 — avisar a enfermagem» e quais.
+
 ### Regras de negócio
 | Regra | Detalhe |
 |---|---|
 | Banho | no máximo 1 registo ativo por utente por dia |
 | Toma | no máximo 1 registo ativo por linha de plano (medicamento + horário) por dia |
 | Atraso | agora **>** horário + 60 min e sem toma ativa hoje; uma linha criada (ou com horário mudado) depois do horário de hoje não conta como atraso |
+| Dia de medicação | começa às 05:00 (`lar.medicacao.inicio-dia`), não à meia-noite: a toma das 22:00 dada às 00:10 conta para a véspera. Tem de ser antes do primeiro horário (senão a aplicação não arranca) |
+| Medicação sem registo | toma prescrita à hora prevista (segundo as versões do plano), sem registo ativo passada a tolerância. Fica visível no dia respetivo do histórico; os períodos em que o utente esteve desativado não contam |
 | Ocorrência recente | queda ou dor com menos de 48 h (limite inclusivo) |
 | Anulados | não contam para nenhum indicador |
 | Desfazer no tablet | só nos primeiros 60 s (o botão fica visível 10 s) |
@@ -321,7 +327,8 @@ Se usares outra rede, é o IPv4 do adaptador ligado a essa rede.
 | Peso | 20–250 kg, 1 casa decimal; alerta se a perda > 5 % nos últimos 30 dias (`lar.peso`) |
 | Exige sessão | `lar.registo.exige-sessao` (ou Definições): ocorrência, toma, **refeição (por defeito não)** e **peso (por defeito sim)**; aplicado em `RegistoService` |
 | Vigilância | 4 verificações por queda (+1/4/8/24 h); atraso = hora prevista + 30 min (estrito); exige sempre sessão de PIN; respostas obrigatórias |
-| Dia | dia civil em `Europe/Lisbon` |
+| Notas de quedas e dores | seguem a exigência de sessão das ocorrências; cada versão guarda quem a escreveu. Se a sessão acabar a meio, o texto volta a aparecer depois do PIN, por guardar |
+| Dia | dia civil em `Europe/Lisbon` (exceto a medicação) |
 
 As duas regras de unicidade estão garantidas **na própria base de dados** (índices únicos parciais), por isso
 aguentam toques duplos e dois tablets ao mesmo tempo.
@@ -395,11 +402,13 @@ nessa altura; depois funciona offline. Para correr só os testes sem interface: 
 | `PesoServiceTest` | validação, sessão, variação, alerta (> 5 % em 30 dias, fronteiras), gráfico SVG válido e sem recursos externos |
 | `RefeicaoPesoMvcTest` | rotas, confirmação de substituição, exigência de sessão por tipo, Hoje e filtro por tipo no admin |
 | `RefeicaoPesoUiTest` | **grelha 3×2 visível sem scroll nas 15 fichas, botões ≥ 2 cm, contagem de toques por fluxo (refeição 2, trocar 3, substituir 3, peso 2)**, teclado do peso, alertas, desfazer |
+| `TomasEmFaltaTest` | toma depois da meia-noite conta para a véspera e não ocupa a da noite seguinte; tomas sem registo visíveis nos dias seguintes, com mudanças de plano, anulações e utente desativado; avisos no admin e no tablet |
+| `NotaSessaoMvcTest` | notas só com PIN, autor de cada versão, rascunho recuperado se a sessão acabar a meio |
 | `VigilanciaServiceTest` | os 4 pontos nascem com a queda, intervalos da configuração, atraso aos 30 min (29:59 / 30:00 / 30:01), anular a queda cancela as pendentes, respostas obrigatórias, alerta, PIN obrigatório, descrição do histórico |
 | `VigilanciaMvcTest` | aviso sem PIN, «Fazer» pede PIN e volta ao painel, perguntas sem nada preenchido, resposta incompleta não grava, bloco de alerta, selo na grelha, histórico e filtro no admin |
 | `VigilanciaUiTest` | **Fazer → 3 respostas → Guardar = 5 toques**, Guardar só com as 3, botões ≥ 2 cm, alerta, selo laranja com ícone, queda anulada tira o aviso |
 
-Total: **478 testes** (mais 7, `CapturasEsteticasTest`, que só correm com `-Dcapturas=true`). Os de interface demoram
+Total: **526 testes** (mais 7, `CapturasEsteticasTest`, que só correm com `-Dcapturas=true`). Os de interface demoram
 cerca de 3 minutos porque esperam temporizadores reais de 10 s e 60 s.
 O `axe.min.js` está em `src/test/resources/axe/` e só é usado nos testes (a aplicação não tem dependências externas).
 
@@ -415,7 +424,7 @@ src/main/java/pt/lar/
   repositories/  Spring Data JPA
   services/      Regras, RegistoService, GrelhaService, FichaService, PlanoService, …
 src/main/resources/
-  db/migration/  V1__schema.sql, V2__fotos_e_historico_de_notas.sql, V3__perfil_de_atencao.sql, V4__funcionarios_e_acesso_por_pin.sql, V5__definicoes.sql, V6__banho_nunca_exige_sessao.sql, V7__condicoes_e_saude.sql, V8__catalogo_editavel_e_validacao_de_protocolos.sql, V9__refeicoes_e_peso.sql, V10__substituicao_de_refeicao.sql, V11__vigilancia_pos_queda.sql (Flyway)
+  db/migration/  V1__schema.sql, V2__fotos_e_historico_de_notas.sql, V3__perfil_de_atencao.sql, V4__funcionarios_e_acesso_por_pin.sql, V5__definicoes.sql, V6__banho_nunca_exige_sessao.sql, V7__condicoes_e_saude.sql, V8__catalogo_editavel_e_validacao_de_protocolos.sql, V9__refeicoes_e_peso.sql, V10__substituicao_de_refeicao.sql, V11__vigilancia_pos_queda.sql, V12__hidratacao.sql, V13__ficha_de_emergencia.sql, V14__notas_com_autor_e_inatividade.sql (Flyway)
   templates/     tablet/*, admin/*  (Thymeleaf)
   static/        css/, fonts/ (Atkinson Hyperlegible), js/htmx.min.js (local), manifest.json, icons/
 screenshots/final/   capturas 1280×800 do aspeto final (grelha, ficha, admin)

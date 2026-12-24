@@ -491,10 +491,11 @@
                 <!-- Não faz parte da confirmação com Desfazer: não desaparece ao fim de 10 s. -->
                 <div class="painel painel-nota" th:if="${f.painel().name() == 'NOTA'}">
                     <h2>Nota (opcional)</h2>
+                    <p class="rascunho" role="status" th:if="${rascunhoNota != null}">A sessão tinha terminado e a nota <strong>ainda não está guardada</strong>. Toque em Guardar.</p>
                     <form th:hx-post="@{${base} + '/registos/' + ${f.registoNota()} + '/nota'}">
                         <textarea name="nota" rows="6" maxlength="500" autofocus data-foco
                                   aria-label="Nota" placeholder="Escreva aqui, se quiser…"
-                                  th:text="${f.notaAtual()}"></textarea>
+                                  th:text="${rascunhoNota != null ? rascunhoNota : f.notaAtual()}"></textarea>
                         <div class="opcoes">
                             <button type="submit" class="btn btn-opcao">Guardar</button>
                             <button type="button" class="btn btn-opcao btn-opcao-neutro" th:hx-get="@{${base}}">Cancelar</button>
@@ -504,7 +505,12 @@
 
                 <!-- Painel: Medicação de hoje -->
                 <div class="painel painel-medicacao" th:if="${f.painel().name() == 'MEDICACAO'}">
-                    <h2>Medicação de hoje</h2>
+                    <h2 th:text="${f.avisoMadrugada() == null ? 'Medicação de hoje' : 'Medicação de ontem'}">Medicação de hoje</h2>
+                    <p class="madrugada" th:if="${f.avisoMadrugada() != null}" th:text="${f.avisoMadrugada()}">Até às 05:00…</p>
+                    <div class="faltas-anteriores" role="status" th:if="${f.faltasAnteriores() != null}">
+                        <strong th:text="${'Sem registo em ' + f.faltasAnteriores().dia() + ' — avisar a enfermagem'}">Sem registo em 02/11 — avisar a enfermagem</strong>
+                        <span th:each="x : ${f.faltasAnteriores().linhas()}" th:text="${x.horario().etiqueta + ': ' + x.descricao()}">Manhã: Paracetamol 1 g</span>
+                    </div>
                     <p class="vazio" th:if="${f.grupos().isEmpty()}">Sem medicação prescrita.</p>
                     <div class="grupo" th:each="g : ${f.grupos()}">
                         <h3><span th:text="${g.horario().etiqueta}">Manhã</span> <small th:text="${g.hora()}">09:00</small></h3>
