@@ -30,6 +30,12 @@ public class VigilanciaVerificacao {
     private String moveComoHabitual;
     @Column(nullable = false)
     private boolean alerta;
+    /** Quando e quem confirmou que avisou a enfermagem; até lá o aviso não sai do ecrã. */
+    @Column(name = "alerta_visto_em")
+    private Instant alertaVistoEm;
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "alerta_visto_por")
+    private Funcionario alertaVistoPor;
 
     protected VigilanciaVerificacao() {}
 
@@ -46,6 +52,13 @@ public class VigilanciaVerificacao {
         this.dor = dor;
         this.moveComoHabitual = move;
         this.alerta = alerta;
+        this.alertaVistoEm = null;
+        this.alertaVistoPor = null;
+    }
+
+    public void confirmarAlerta(Instant agora, Funcionario por) {
+        this.alertaVistoEm = agora;
+        this.alertaVistoPor = por;
     }
 
     /** Feita e o registo não foi anulado no admin. */
@@ -61,4 +74,6 @@ public class VigilanciaVerificacao {
     public String getDor() { return dor; }
     public String getMoveComoHabitual() { return moveComoHabitual; }
     public boolean isAlerta() { return alerta; }
+    public Instant getAlertaVistoEm() { return alertaVistoEm; }
+    public Funcionario getAlertaVistoPor() { return alertaVistoPor; }
 }

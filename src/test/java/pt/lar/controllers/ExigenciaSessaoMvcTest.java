@@ -56,7 +56,7 @@ class ExigenciaSessaoMvcTest extends BaseIntegracaoTest {
             case BANHO -> post(ficha() + "/banho");
             case QUEDA -> post(ficha() + "/queda").param("lesao", "true");
             case DOR -> post(ficha() + "/dor").param("local", "COSTAS");
-            case TOMA -> post(ficha() + "/tomas/" + plano.getId());
+            case TOMA -> post(ficha() + "/tomas/" + plano.getId()).param("visto", visto(plano));
             case REFEICAO -> post(ficha() + "/refeicao/ALMOCO/TUDO");
             case HIDRATACAO -> post(ficha() + "/hidratacao/TARDE/2");
             case PESO -> post(ficha() + "/peso").param("kg", "70.0");

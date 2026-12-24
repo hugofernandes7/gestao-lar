@@ -183,10 +183,20 @@ public class TabletController {
             var feita = vigilancia.registar(id, verificacaoId, new VigilanciaService.Respostas(c, dor, move), por);
             Mensagem m = new Mensagem(feita.registo().getDescricao() + " registada às " + fmt.hora(feita.registo().getDataHora()),
                     null, false, "nenhum", false);
-            return resposta(id, feita.alerta() ? Painel.VIGILANCIA_ALERTA : Painel.NENHUM, m, por, model);
+            return resposta(id, Painel.NENHUM, m, por, model);      // com alerta, a ficha mostra «Avisar a enfermagem agora»
         } catch (VigilanciaService.RespostasInvalidasException e) {
             return resposta(id, Painel.VIGILANCIA, Mensagem.info("Responda às 3 perguntas antes de guardar."), por, model);
         }
+    }
+
+    /** «Já avisei»: tira o alerta do ecrã e guarda quem confirmou. Com PIN; sem ele, volta aqui com o alerta ainda à vista. */
+    @PostMapping("/tablet/utentes/{id}/vigilancia/{verificacaoId}/avisada")
+    Object enfermagemAvisada(@PathVariable Long id, @PathVariable Long verificacaoId,
+                             @RequestHeader(value = "HX-Request", required = false) String htmx,
+                             @RequestAttribute(name = FUNCIONARIA, required = false) Funcionario por, Model model) {
+        if (por == null) return pedirAcessoPara(id, htmx != null, null);
+        vigilancia.confirmarAlerta(id, verificacaoId, por);
+        return resposta(id, Painel.NENHUM, Mensagem.info("Ficou registado que avisou a enfermagem."), por, model);
     }
 
     // ---- Refeição: 1.º toque abre o painel, 2.º toque escolhe a quantidade ----------------------------
@@ -298,8 +308,10 @@ public class TabletController {
 
     /** "Dado" exige sempre sessão de PIN (o serviço recusa sem ela; ver {@link #semSessao}). */
     @PostMapping("/tablet/utentes/{id}/tomas/{planoId}")
-    Object toma(@PathVariable Long id, @PathVariable Long planoId,
+    Object toma(@PathVariable Long id, @PathVariable Long planoId, @RequestParam(required = false) String visto,
                 @RequestAttribute(name = FUNCIONARIA, required = false) Funcionario por, Model model) {
+        String desatualizado = por == null ? null : registos.ecraDesatualizado(id, planoId, visto);
+        if (desatualizado != null) return resposta(id, Painel.MEDICACAO, Mensagem.info(desatualizado), por, model);
         Resultado r = registos.toma(id, planoId, por);
         Mensagem m = r.novo()
                 ? Mensagem.ok(r.registo().getDescricao() + " — dado às " + fmt.hora(r.registo().getDataHora()),
@@ -310,10 +322,16 @@ public class TabletController {
 
     /** «Não tomou»: escolher o motivo (que diz também se recusou ou se não foi dada). Só com sessão. */
     @GetMapping("/tablet/utentes/{id}/tomas/{planoId}/nao-tomou")
-    Object painelNaoTomou(@PathVariable Long id, @PathVariable Long planoId,
+    Object painelNaoTomou(@PathVariable Long id, @PathVariable Long planoId, @RequestParam(required = false) String visto,
                           @RequestHeader(value = "HX-Request", required = false) String htmx,
                           @RequestAttribute(name = FUNCIONARIA, required = false) Funcionario por, Model model) {
         if (por == null) return pedirAcesso(id, htmx != null, Painel.MEDICACAO);
+        String desatualizado = registos.ecraDesatualizado(id, planoId, visto);
+        if (desatualizado != null) {
+            model.addAttribute("f", ficha.montar(id, Painel.MEDICACAO, Mensagem.info(desatualizado), null, FichaService.Aba.REGISTOS, true));
+            return htmx != null ? "tablet/ficha :: conteudo" : "tablet/ficha";
+        }
+        model.addAttribute("visto", visto);
         model.addAttribute("planoNaoTomou", registos.planoAtivo(id, planoId));
         model.addAttribute("resultadosToma", pt.lar.models.ResultadoToma.values());
         model.addAttribute("f", ficha.montar(id, Painel.NAO_TOMOU, null, null, FichaService.Aba.REGISTOS, true));
@@ -322,8 +340,11 @@ public class TabletController {
 
     @PostMapping("/tablet/utentes/{id}/tomas/{planoId}/nao-tomou/{motivo}")
     Object naoTomou(@PathVariable Long id, @PathVariable Long planoId, @PathVariable String motivo,
+                    @RequestParam(required = false) String visto,
                     @RequestAttribute(name = FUNCIONARIA, required = false) Funcionario por, Model model) {
         MotivoToma m = MotivoToma.de(motivo).orElseThrow(() -> new ResponseStatusException(HttpStatus.BAD_REQUEST, "Motivo inválido"));
+        String desatualizado = por == null ? null : registos.ecraDesatualizado(id, planoId, visto);
+        if (desatualizado != null) return resposta(id, Painel.MEDICACAO, Mensagem.info(desatualizado), por, model);
         Resultado r = registos.tomaNaoDada(id, planoId, m, por);
         Registo reg = r.registo();
         String hora = fmt.hora(reg.getDataHora());

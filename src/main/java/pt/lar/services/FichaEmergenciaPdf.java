@@ -1,20 +1,25 @@
 package pt.lar.services;
 
+import com.lowagie.text.Chunk;
 import com.lowagie.text.Document;
 import com.lowagie.text.DocumentException;
 import com.lowagie.text.Element;
 import com.lowagie.text.Font;
-import com.lowagie.text.FontFactory;
 import com.lowagie.text.HeaderFooter;
 import com.lowagie.text.PageSize;
 import com.lowagie.text.Paragraph;
 import com.lowagie.text.Phrase;
 import com.lowagie.text.Rectangle;
+import com.lowagie.text.pdf.BaseFont;
 import com.lowagie.text.pdf.PdfPCell;
 import com.lowagie.text.pdf.PdfPTable;
 import com.lowagie.text.pdf.PdfWriter;
 import java.awt.Color;
 import java.io.ByteArrayOutputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.UncheckedIOException;
+import java.text.Normalizer;
 import java.util.List;
 import org.springframework.stereotype.Component;
 import pt.lar.services.FichaEmergenciaService.FichaEmergencia;
@@ -24,8 +29,8 @@ import pt.lar.services.FichaEmergenciaService.LinhaOcorrencia;
 import pt.lar.services.FichaEmergenciaService.Par;
 
 /**
- * Desenha a ficha de emergência em A4 (PDF). Usa as fontes base do PDF (Helvetica), que cobrem o português, por isso
- * não precisa de ficheiros de fontes e funciona sem internet. Tudo o que falta aparece como «Não registado».
+ * Desenha a ficha de emergência em A4 (PDF). As fontes (Liberation Sans, em {@code fontes-pdf/}) vão dentro do PDF: as
+ * fontes base do PDF só têm os caracteres do Windows-1252 e apagavam os outros sem aviso («50 μg» saía «50 g»). Tudo o que falta aparece como «Não registado».
  */
 @Component
 public class FichaEmergenciaPdf {
@@ -36,16 +41,20 @@ public class FichaEmergenciaPdf {
     private static final Color CINZA = new Color(0x55, 0x5B, 0x63);
     private static final Color LINHA = new Color(0xC9, 0xCF, 0xD6);
 
-    private static final Font TITULO = FontFactory.getFont(FontFactory.HELVETICA, 20, Font.BOLD, AZUL);
-    private static final Font SUBTITULO = FontFactory.getFont(FontFactory.HELVETICA, 9.5f, Font.NORMAL, CINZA);
-    private static final Font SECAO = FontFactory.getFont(FontFactory.HELVETICA, 11, Font.BOLD, AZUL);
-    private static final Font ROTULO = FontFactory.getFont(FontFactory.HELVETICA, 9.5f, Font.BOLD, CINZA);
-    private static final Font TEXTO = FontFactory.getFont(FontFactory.HELVETICA, 10.5f, Font.NORMAL, Color.BLACK);
-    private static final Font NEGRITO = FontFactory.getFont(FontFactory.HELVETICA, 10.5f, Font.BOLD, Color.BLACK);
-    private static final Font NOME = FontFactory.getFont(FontFactory.HELVETICA, 15, Font.BOLD, Color.BLACK);
-    private static final Font PEQUENO = FontFactory.getFont(FontFactory.HELVETICA, 9, Font.NORMAL, CINZA);
-    private static final Font FALTA = FontFactory.getFont(FontFactory.HELVETICA, 10.5f, Font.ITALIC, CINZA);
-    private static final Font ALERTA = FontFactory.getFont(FontFactory.HELVETICA, 12, Font.BOLD, VERMELHO);
+    private static final BaseFont NORMAL = fonte("Regular");
+    private static final BaseFont CARREGADA = fonte("Bold");
+    private static final BaseFont ITALICA = fonte("Italic");
+
+    private static final Font TITULO = new Font(CARREGADA, 20, Font.NORMAL, AZUL);
+    private static final Font SUBTITULO = new Font(NORMAL, 9.5f, Font.NORMAL, CINZA);
+    private static final Font SECAO = new Font(CARREGADA, 11, Font.NORMAL, AZUL);
+    private static final Font ROTULO = new Font(CARREGADA, 9.5f, Font.NORMAL, CINZA);
+    private static final Font TEXTO = new Font(NORMAL, 10.5f, Font.NORMAL, Color.BLACK);
+    private static final Font NEGRITO = new Font(CARREGADA, 10.5f, Font.NORMAL, Color.BLACK);
+    private static final Font NOME = new Font(CARREGADA, 15, Font.NORMAL, Color.BLACK);
+    private static final Font PEQUENO = new Font(NORMAL, 9, Font.NORMAL, CINZA);
+    private static final Font FALTA = new Font(ITALICA, 10.5f, Font.NORMAL, CINZA);
+    private static final Font ALERTA = new Font(CARREGADA, 12, Font.NORMAL, VERMELHO);
 
     public byte[] gerar(FichaEmergencia f) {
         ByteArrayOutputStream saida = new ByteArrayOutputStream();
@@ -55,7 +64,7 @@ public class FichaEmergenciaPdf {
             doc.addTitle("Ficha de emergência — " + f.nome());
             doc.addCreator("Gestão do Lar");
             // em todas as páginas: o nome do utente e o número da página (se as folhas se separarem, não se perdem)
-            HeaderFooter rodape = new HeaderFooter(new Phrase("Ficha de emergência — " + f.nome() + " — página ", PEQUENO), true);
+            HeaderFooter rodape = new HeaderFooter(frase("Ficha de emergência — " + f.nome() + " — página ", PEQUENO), true);
             rodape.setAlignment(Element.ALIGN_CENTER);
             rodape.setBorder(Rectangle.TOP);
             doc.setFooter(rodape);
@@ -71,9 +80,9 @@ public class FichaEmergenciaPdf {
             ocorrencias(doc, f.ocorrencias());
             if (naoVazio(f.infoEmergencia())) {
                 secao(doc, "OUTRAS INFORMAÇÕES IMPORTANTES");
-                doc.add(new Paragraph(f.infoEmergencia(), TEXTO));
+                doc.add(paragrafo(f.infoEmergencia(), TEXTO));
             }
-            Paragraph aviso = new Paragraph("Documento gerado pelo sistema de gestão do lar a partir dos registos da equipa, "
+            Paragraph aviso = paragrafo("Documento gerado pelo sistema de gestão do lar a partir dos registos da equipa, "
                     + "à data e hora indicadas. Confirmar com o utente, a família e o registo clínico. "
                     + "Não substitui um relatório médico.", PEQUENO);
             aviso.setSpacingBefore(14);
@@ -89,8 +98,8 @@ public class FichaEmergenciaPdf {
     // ---- Blocos ---------------------------------------------------------------------------------------------
 
     private void cabecalho(Document doc, FichaEmergencia f) throws DocumentException {
-        doc.add(new Paragraph("FICHA DE EMERGÊNCIA", TITULO));
-        Paragraph sub = new Paragraph(f.lar() + "  ·  Emitida em " + f.emitidaEm() + " por " + f.emitidaPor(), SUBTITULO);
+        doc.add(paragrafo("FICHA DE EMERGÊNCIA", TITULO));
+        Paragraph sub = paragrafo(f.lar() + "  ·  Emitida em " + f.emitidaEm() + " por " + f.emitidaPor(), SUBTITULO);
         sub.setSpacingAfter(8);
         doc.add(sub);
     }
@@ -98,12 +107,12 @@ public class FichaEmergenciaPdf {
     private void identificacao(Document doc, FichaEmergencia f) throws DocumentException {
         PdfPTable t = tabela(new float[] {1.5f, 3f, 1.5f, 2.2f});
         t.addCell(rotulo("Nome"));
-        PdfPCell nome = celula(new Phrase(f.nome(), NOME));
+        PdfPCell nome = celula(frase(f.nome(), NOME));
         nome.setColspan(3);
         t.addCell(nome);
 
         t.addCell(rotulo("Idade"));
-        t.addCell(celula(f.idade() == null ? falta() : new Phrase(f.idade()
+        t.addCell(celula(f.idade() == null ? falta() : frase(f.idade()
                 + (f.dataNascimento() == null ? "" : "  (nasc. " + f.dataNascimento() + ")"), NEGRITO)));
         t.addCell(rotulo("Sexo"));
         t.addCell(valor(f.sexo()));
@@ -131,18 +140,21 @@ public class FichaEmergenciaPdf {
         if (naoVazio(f.contactoNome())) s.append(f.contactoNome());
         if (naoVazio(f.contactoParentesco())) s.append(" (").append(f.contactoParentesco()).append(")");
         if (naoVazio(f.contactoTelefone())) s.append(s.length() > 0 ? " — " : "").append("tel. ").append(f.contactoTelefone());
-        return new Phrase(s.toString(), NEGRITO);
+        return frase(s.toString(), NEGRITO);
     }
 
     /** O bloco mais importante: moldura vermelha. Perfil por preencher é dito às claras, não é «sem alergias». */
     private void alergias(Document doc, FichaEmergencia f) throws DocumentException {
         String texto;
-        if (!f.perfilPreenchido()) texto = "NÃO REGISTADO — o perfil de atenção deste utente ainda não foi preenchido.";
+        String noPlano = f.alergiasNoPlano().isEmpty() ? null
+                : "nas observações da medicação: «" + String.join("», «", f.alergiasNoPlano()) + "»";
+        if (noPlano != null) texto = (naoVazio(f.alergias()) ? f.alergias() + ". Também " : "Por confirmar, ") + noPlano;
+        else if (!f.perfilPreenchido()) texto = "NÃO REGISTADO — o perfil de atenção deste utente ainda não foi preenchido.";
         else if (naoVazio(f.alergias())) texto = f.alergias();
         else texto = "Nenhuma alergia registada no lar.";
         PdfPTable t = tabela(new float[] {1});
         t.setSpacingBefore(8);
-        PdfPCell c = new PdfPCell(new Phrase("ALERGIAS:  " + texto, ALERTA));
+        PdfPCell c = new PdfPCell(frase("ALERGIAS:  " + texto, ALERTA));
         c.setBorderColor(VERMELHO);
         c.setBorderWidth(2f);
         c.setPadding(7);
@@ -153,20 +165,20 @@ public class FichaEmergenciaPdf {
     private void condicoes(Document doc, List<LinhaCondicao> condicoes) throws DocumentException {
         secao(doc, "CONDIÇÕES DE SAÚDE");
         if (condicoes.isEmpty()) {
-            doc.add(new Paragraph("Nenhuma condição de saúde registada.", FALTA));
+            doc.add(paragrafo("Nenhuma condição de saúde registada.", FALTA));
             return;
         }
         for (LinhaCondicao c : condicoes) {
             Paragraph p = new Paragraph();
-            p.add(new com.lowagie.text.Chunk(c.nome(), NEGRITO));
+            p.add(pedaco(c.nome(), NEGRITO));
             StringBuilder extra = new StringBuilder();
             if (naoVazio(c.detalhe())) extra.append(" — ").append(c.detalhe());
             if (naoVazio(c.desde())) extra.append("  (desde ").append(c.desde()).append(")");
-            p.add(new com.lowagie.text.Chunk(extra.toString(), TEXTO));
+            p.add(pedaco(extra.toString(), TEXTO));
             p.setSpacingAfter(naoVazio(c.notas()) ? 0 : 3);
             doc.add(p);
             if (naoVazio(c.notas())) {
-                Paragraph n = new Paragraph(c.notas(), PEQUENO);
+                Paragraph n = paragrafo(c.notas(), PEQUENO);
                 n.setIndentationLeft(12);
                 n.setSpacingAfter(3);
                 doc.add(n);
@@ -177,22 +189,22 @@ public class FichaEmergenciaPdf {
     private void medicacao(Document doc, List<LinhaMedicacao> medicacao) throws DocumentException {
         secao(doc, "MEDICAÇÃO HABITUAL");
         if (medicacao.isEmpty()) {
-            doc.add(new Paragraph("Sem medicação prescrita registada.", FALTA));
+            doc.add(paragrafo("Sem medicação prescrita registada.", FALTA));
             return;
         }
         PdfPTable t = tabela(new float[] {3.2f, 1.6f, 2f, 2.6f});
         for (String h : new String[] {"Medicamento", "Dose", "Horário", "Última toma registada"}) {
-            PdfPCell c = celula(new Phrase(h, ROTULO));
+            PdfPCell c = celula(frase(h, ROTULO));
             c.setBackgroundColor(AZUL_CLARO);
             t.addCell(c);
         }
         for (LinhaMedicacao m : medicacao) {
-            t.addCell(celula(new Phrase(m.medicamento(), NEGRITO)));
-            t.addCell(celula(new Phrase(m.dose(), TEXTO)));
-            t.addCell(celula(new Phrase(m.horario(), TEXTO)));
-            t.addCell(celula(m.ultimaToma() == null ? new Phrase("nenhuma registada", FALTA) : new Phrase(m.ultimaToma(), TEXTO)));
+            t.addCell(celula(frase(m.medicamento(), NEGRITO)));
+            t.addCell(celula(frase(m.dose(), TEXTO)));
+            t.addCell(celula(frase(m.horario(), TEXTO)));
+            t.addCell(celula(m.ultimaToma() == null ? frase("nenhuma registada", FALTA) : frase(m.ultimaToma(), TEXTO)));
             if (naoVazio(m.observacoes())) {
-                PdfPCell o = celula(new Phrase("Obs.: " + m.observacoes(), PEQUENO));
+                PdfPCell o = celula(frase("Obs.: " + m.observacoes(), PEQUENO));
                 o.setColspan(4);
                 t.addCell(o);
             }
@@ -203,7 +215,7 @@ public class FichaEmergenciaPdf {
     private void estadoFuncional(Document doc, FichaEmergencia f) throws DocumentException {
         secao(doc, "ESTADO FUNCIONAL E COMUNICAÇÃO");
         if (f.estadoFuncional().isEmpty()) {
-            doc.add(new Paragraph("Perfil de atenção por preencher: mobilidade, orientação e comunicação não registadas.", FALTA));
+            doc.add(paragrafo("Perfil de atenção por preencher: mobilidade, orientação e comunicação não registadas.", FALTA));
             return;
         }
         PdfPTable t = tabela(new float[] {2f, 6f});
@@ -216,24 +228,60 @@ public class FichaEmergenciaPdf {
 
     private void peso(Document doc, FichaEmergencia f) throws DocumentException {
         secao(doc, "PESO");
-        doc.add(new Paragraph(naoVazio(f.peso()) ? f.peso() : FichaEmergenciaService.NAO_REGISTADO,
+        doc.add(paragrafo(naoVazio(f.peso()) ? f.peso() : FichaEmergenciaService.NAO_REGISTADO,
                 naoVazio(f.peso()) ? TEXTO : FALTA));
     }
 
     private void ocorrencias(Document doc, List<LinhaOcorrencia> ocorrencias) throws DocumentException {
         secao(doc, "QUEDAS E DORES NOS ÚLTIMOS " + FichaEmergenciaService.DIAS_OCORRENCIAS + " DIAS");
         if (ocorrencias.isEmpty()) {
-            doc.add(new Paragraph("Nenhuma queda ou dor registada.", FALTA));
+            doc.add(paragrafo("Nenhuma queda ou dor registada.", FALTA));
             return;
         }
         for (LinhaOcorrencia o : ocorrencias) {
             Paragraph p = new Paragraph();
-            p.add(new com.lowagie.text.Chunk(o.quando() + "  ", PEQUENO));
-            p.add(new com.lowagie.text.Chunk(o.texto(), NEGRITO));
-            if (naoVazio(o.nota())) p.add(new com.lowagie.text.Chunk(" — " + o.nota(), TEXTO));
+            p.add(pedaco(o.quando() + "  ", PEQUENO));
+            p.add(pedaco(o.texto(), NEGRITO));
+            if (naoVazio(o.nota())) p.add(pedaco(" — " + o.nota(), TEXTO));
             p.setSpacingAfter(3);
             doc.add(p);
         }
+    }
+
+    // ---- Texto: tudo o que se escreve no PDF passa por aqui ---------------------------------------------------
+
+    private static BaseFont fonte(String estilo) {
+        String nome = "LiberationSans-" + estilo + ".ttf";
+        try (InputStream f = FichaEmergenciaPdf.class.getResourceAsStream("/fontes-pdf/" + nome)) {
+            return BaseFont.createFont(nome, BaseFont.IDENTITY_H, BaseFont.EMBEDDED, true, f.readAllBytes(), null);
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
+    }
+
+    /** Nenhum carácter desaparece: o que a fonte não tiver (um emoji, por exemplo) sai como «?», à vista. */
+    static String legivel(String texto) {
+        StringBuilder s = new StringBuilder();
+        Normalizer.normalize(texto, Normalizer.Form.NFC).codePoints().forEach(c -> {
+            if (c == '\n' || c == '\t') s.appendCodePoint(c);
+            else if (Character.getType(c) == Character.FORMAT || c == '\r') return;      // invisíveis (ex.: espaço de largura zero)
+            else if (Character.isISOControl(c)) s.append(' ');
+            else if (NORMAL.charExists(c)) s.appendCodePoint(c);
+            else s.append('?');
+        });
+        return s.toString();
+    }
+
+    private static Phrase frase(String texto, Font f) {
+        return new Phrase(legivel(texto), f);
+    }
+
+    private static Paragraph paragrafo(String texto, Font f) {
+        return new Paragraph(legivel(texto), f);
+    }
+
+    private static Chunk pedaco(String texto, Font f) {
+        return new Chunk(legivel(texto), f);
     }
 
     // ---- Auxiliares -----------------------------------------------------------------------------------------
@@ -242,7 +290,7 @@ public class FichaEmergenciaPdf {
         PdfPTable t = tabela(new float[] {1});
         t.setSpacingBefore(10);
         t.setSpacingAfter(3);
-        PdfPCell c = new PdfPCell(new Phrase(titulo, SECAO));
+        PdfPCell c = new PdfPCell(frase(titulo, SECAO));
         c.setBackgroundColor(AZUL_CLARO);
         c.setBorder(Rectangle.NO_BORDER);
         c.setPadding(4);
@@ -266,16 +314,16 @@ public class FichaEmergenciaPdf {
     }
 
     private static PdfPCell rotulo(String texto) {
-        return celula(new Phrase(texto, ROTULO));
+        return celula(frase(texto, ROTULO));
     }
 
     /** O valor, ou «Não registado» em cinzento itálico. */
     private static PdfPCell valor(String texto) {
-        return celula(naoVazio(texto) ? new Phrase(texto, NEGRITO) : falta());
+        return celula(naoVazio(texto) ? frase(texto, NEGRITO) : falta());
     }
 
     private static Phrase falta() {
-        return new Phrase(FichaEmergenciaService.NAO_REGISTADO, FALTA);
+        return frase(FichaEmergenciaService.NAO_REGISTADO, FALTA);
     }
 
     private static boolean naoVazio(String s) {

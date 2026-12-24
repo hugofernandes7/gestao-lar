@@ -56,6 +56,14 @@ public class Regras {
     }
 
     /**
+     * O que estava no ecrã quando se mostrou esta linha do plano: o dia de medicação e a versão da linha. Vai com o
+     * «Dado» e o «Não tomou», para nada ficar registado num dia ou numa prescrição que a funcionária não viu.
+     */
+    public String visto(MedicacaoPlano plano, LocalDate dia) {
+        return dia + "_" + plano.getAtualizadoEm().toEpochMilli();
+    }
+
+    /**
      * Toma em atraso: no dia de medicação atual, sem registo ativo, e hora atual estritamente depois de horário + atraso.
      * Um plano criado depois do horário de hoje não conta como atraso (a toma já não lhe dizia respeito).
      */

@@ -15,7 +15,9 @@
 
 <!-- Duas colunas (ecrã horizontal): à esquerda quem é o utente e o que merece atenção (rola sozinha, se for longa);
      à direita o que se faz: separadores, botões de registo (sempre visíveis), confirmação, painéis e "Hoje". -->
-<div th:fragment="conteudo" id="ficha" hx-target="#ficha" hx-swap="outerHTML" hx-disabled-elt="this"
+<!--/* hx-sync: um pedido de cada vez em toda a ficha. Enquanto um registo está a ser guardado, outro toque (noutro
+     botão qualquer) é ignorado: «Sem lesão» e logo «Com lesão» não podem criar duas quedas. */-->
+<div th:fragment="conteudo" id="ficha" hx-target="#ficha" hx-swap="outerHTML" hx-sync="this:drop"
      th:with="u=${f.utente()}, base=@{/tablet/utentes/{id}(id=${f.utente().id})}">
 
     <!-- ===================== Coluna esquerda ===================== -->
@@ -233,6 +235,18 @@
         <!-- Zona que rola (se for preciso): painéis, "Hoje" ou "Sobre mim". -->
         <div class="dir-rolagem" tabindex="0" role="region" aria-label="Detalhe">
 
+            <!--/* Resposta fora do normal numa vigilância: fica aqui (e na grelha) até alguém confirmar, com PIN, que avisou. */-->
+            <div class="painel painel-alerta-vigilancia" role="alert"
+                 th:if="${f.alertaVigilancia() != null and f.aba().name() == 'REGISTOS' and f.painel().name() == 'NENHUM'}">
+                <th:block th:replace="~{tablet/icones :: ic('alergia')}"/>
+                <div>
+                    <h2>Avisar a enfermagem agora</h2>
+                    <p th:text="${f.alertaVigilancia().texto() + ': alguma resposta está fora do normal.'}">Vigilância 1 de 4, em 03/11/2026 15:40: alguma resposta está fora do normal.</p>
+                </div>
+                <button type="button" class="btn btn-opcao"
+                        th:hx-post="@{${base} + '/vigilancia/' + ${f.alertaVigilancia().verificacaoId()} + '/avisada'}">Já avisei</button>
+            </div>
+
             <!--/* Vigilância pós-queda: a próxima verificação. É um botão dentro do aviso (não um 7.º botão da grelha). Fica
                  na zona da direita (por baixo dos botões) para não empurrar o bloco «Atenção» da esquerda. Sem PIN para ver;
                  «Fazer» pede número + PIN. Em atraso (hora + 30 min): laranja, com texto e ícone próprio. */-->
@@ -264,7 +278,9 @@
             <section class="saude" th:if="${f.aba().name() == 'SAUDE'}" aria-label="Saúde">
 
                 <!-- Ficha de emergência (INEM): PDF com tudo o que a equipa de emergência precisa. Cada descarga fica registada. -->
-                <a class="btn btn-opcao btn-emergencia" th:href="@{${base} + '/ficha-emergencia.pdf'}" download>
+                <!--/* Sem o atributo «download»: com a sessão expirada, o browser guardava a página de acesso como se fosse a
+                     ficha. Assim segue para o PIN; o PDF continua a ser descarregado (Content-Disposition: attachment). */-->
+                <a class="btn btn-opcao btn-emergencia" th:href="@{${base} + '/ficha-emergencia.pdf'}">
                     <span>Ficha de emergência (PDF)</span>
                     <small>Para entregar ao INEM</small>
                 </a>
@@ -384,16 +400,6 @@
                                 th:hx-post="@{${base} + '/vigilancia/' + ${v.verificacaoId()}}" hx-include="[data-resp-valor]">Guardar</button>
                         <button type="button" class="btn btn-opcao btn-opcao-neutro" th:hx-get="@{${base}}">Cancelar</button>
                     </div>
-                </div>
-
-                <!--/* Depois de guardar com uma resposta fora do normal: bloco destacado, sem desaparecer sozinho  */-->
-                <div class="painel painel-alerta-vigilancia" role="alert" th:if="${f.painel().name() == 'VIGILANCIA_ALERTA'}">
-                    <th:block th:replace="~{tablet/icones :: ic('alergia')}"/>
-                    <div>
-                        <h2>Avisar a enfermagem agora</h2>
-                        <p>Alguma resposta está fora do normal. Fica registado para a enfermagem ver.</p>
-                    </div>
-                    <button type="button" class="btn btn-opcao" th:hx-get="@{${base}}">Percebi</button>
                 </div>
 
                 <div class="painel painel-refeicao" th:if="${f.painel().name() == 'REFEICAO'}" th:with="r=${f.refeicao()}">
@@ -520,6 +526,7 @@
                                 <strong th:text="${t.plano().medicamento}">Paracetamol</strong>
                                 <span th:text="${t.plano().dose}">1 g</span>
                                 <em class="obs" th:if="${t.plano().observacoes != null}" th:text="${t.plano().observacoes}">obs</em>
+                                <em class="obs toma-mudanca" th:if="${t.mudanca() != null}" th:text="${t.mudanca()}">Registado como: Ramipril 5 mg</em>
                             </div>
                             <div class="toma-estado">
                                 <span class="etiqueta-atraso" th:if="${t.atraso()}"><th:block th:replace="~{tablet/icones :: ic('relogio')}"/> Em atraso</span>
@@ -529,9 +536,9 @@
                                 </span>
                                 <span class="nao-tomou" th:if="${t.naoTomou() != null}" th:text="${t.naoTomou() + ' às ' + t.horaDada()}">Recusou (não quis) às 09:10</span>
                                 <button type="button" class="btn btn-secundario btn-nao-tomou" th:if="${!t.dada() and t.naoTomou() == null}"
-                                        th:hx-get="@{${base} + '/tomas/' + ${t.plano().id} + '/nao-tomou'}">Não tomou</button>
+                                        th:hx-get="@{${base} + '/tomas/' + ${t.plano().id} + '/nao-tomou?visto=' + ${t.visto()}}">Não tomou</button>
                                 <button type="button" class="btn btn-dado" th:unless="${t.dada()}"
-                                        th:hx-post="@{${base} + '/tomas/' + ${t.plano().id}}">Dado</button>
+                                        th:hx-post="@{${base} + '/tomas/' + ${t.plano().id} + '?visto=' + ${t.visto()}}">Dado</button>
                             </div>
                         </div>
                     </div>
@@ -545,7 +552,7 @@
                         <h3 th:text="${r.name() == 'RECUSOU' ? 'O utente recusou' : 'Não foi dada'}">O utente recusou</h3>
                         <div class="opcoes opcoes-3">
                             <button type="button" class="btn btn-opcao" th:each="m : ${r.motivos}"
-                                    th:hx-post="@{${base} + '/tomas/' + ${planoNaoTomou.id} + '/nao-tomou/' + ${m.name()}}"
+                                    th:hx-post="@{${base} + '/tomas/' + ${planoNaoTomou.id} + '/nao-tomou/' + ${m.name()} + '?visto=' + ${visto}}"
                                     th:text="${m.etiqueta}">Não quis</button>
                         </div>
                     </th:block>

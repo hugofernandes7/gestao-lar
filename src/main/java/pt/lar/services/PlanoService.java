@@ -16,10 +16,13 @@ import org.springframework.web.server.ResponseStatusException;
 import pt.lar.models.Horario;
 import pt.lar.models.MedicacaoPlano;
 import pt.lar.models.MedicacaoPlanoAuditoria;
+import pt.lar.models.TipoRegisto;
 import pt.lar.models.Utente;
+import pt.lar.models.UtentePerfil;
 import pt.lar.models.UtilizadorGestao;
 import pt.lar.repositories.MedicacaoPlanoAuditoriaRepository;
 import pt.lar.repositories.MedicacaoPlanoRepository;
+import pt.lar.repositories.RegistoRepository;
 import pt.lar.repositories.UtenteRepository;
 
 /** Plano de medicação. Cada alteração guarda quem e quando e uma versão (snapshot) na tabela de auditoria. */
@@ -38,9 +41,16 @@ public class PlanoService {
     private final UtenteRepository utentes;
     private final ObjectMapper json;
     private final Clock clock;
+    private final RegistoRepository registos;
+    private final Regras regras;
+    private final PerfilService perfis;
 
     public PlanoService(MedicacaoPlanoRepository planos, MedicacaoPlanoAuditoriaRepository auditoria,
-                        UtenteRepository utentes, ObjectMapper json, Clock clock) {
+                        UtenteRepository utentes, ObjectMapper json, Clock clock,
+                        RegistoRepository registos, Regras regras, PerfilService perfis) {
+        this.registos = registos;
+        this.regras = regras;
+        this.perfis = perfis;
         this.planos = planos;
         this.auditoria = auditoria;
         this.utentes = utentes;
@@ -72,12 +82,31 @@ public class PlanoService {
         return p;
     }
 
+    /** Observações do plano com alergias que não estão no perfil de atenção (onde o tablet e a ficha INEM as leem). */
+    @Transactional(readOnly = true)
+    public List<String> alergiasPorPassar(Long utenteId) {
+        return AlergiasNoPlano.porPassar(perfis.obter(utenteId).map(UtentePerfil::getAlergias).orElse(null),
+                planos.findAtivosDoUtente(utenteId));
+    }
+
+    /**
+     * Trocar o medicamento de uma linha que já tem registo no dia não pode fazer o novo herdar essa toma: a linha
+     * anterior é retirada e nasce outra, por dar (devolve true). Corrigir a dose, o horário ou as observações mantém
+     * a linha: é o mesmo medicamento, e mostrá-lo por dar levaria a dá-lo duas vezes.
+     */
     @Transactional
-    public void atualizar(Long utenteId, Long planoId, Dados d, UtilizadorGestao autor) {
+    public boolean atualizar(Long utenteId, Long planoId, Dados d, UtilizadorGestao autor) {
         MedicacaoPlano p = obter(utenteId, planoId);
         Instant agora = clock.instant();
+        if (p.isAtivo() && !p.mesmoMedicamento(d.medicamento()) && registos.findFirstByMedicacaoPlanoIdAndTipoAndDiaAndAnuladoFalse(
+                planoId, TipoRegisto.TOMA, regras.diaDaMedicacao(agora)).isPresent()) {
+            remover(utenteId, planoId, autor);
+            criar(utenteId, d, autor).setSubstituiId(planoId);
+            return true;
+        }
         p.atualizar(d.medicamento().strip(), d.dose().strip(), d.horario(), limpar(d.observacoes()), p.isAtivo(), agora, autor);
         registarVersao(p, agora, autor);
+        return false;
     }
 
     /** Retira a linha do plano (fica guardada, inativa, com histórico). */

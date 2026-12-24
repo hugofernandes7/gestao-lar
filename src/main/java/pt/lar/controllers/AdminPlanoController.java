@@ -5,6 +5,7 @@ import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
 import java.security.Principal;
+import java.util.List;
 import org.springframework.stereotype.Controller;
 import org.springframework.ui.Model;
 import org.springframework.validation.BindingResult;
@@ -68,6 +69,7 @@ public class AdminPlanoController {
     String plano(@PathVariable Long id, Model model) {
         model.addAttribute("utente", utentes.obter(id));
         model.addAttribute("linhas", planos.ativos(id));
+        model.addAttribute("alergiasPorPassar", planos.alergiasPorPassar(id));
         model.addAttribute("historico", planos.historico(id));
         model.addAttribute("menu", "utentes");
         return "admin/plano";
@@ -104,15 +106,21 @@ public class AdminPlanoController {
     String atualizar(@PathVariable Long id, @PathVariable Long planoId, @Valid @ModelAttribute("form") PlanoForm form,
                      BindingResult erros, Model model, Principal quem, RedirectAttributes ra) {
         if (erros.hasErrors()) return formulario(id, planoId, model);
-        planos.atualizar(id, planoId, form.dados(), autor(quem));
-        ra.addFlashAttribute("sucesso", "Plano atualizado.");
+        boolean linhaNova = planos.atualizar(id, planoId, form.dados(), autor(quem));
+        ra.addFlashAttribute("sucesso", linhaNova
+                ? "Plano atualizado. O medicamento anterior já tinha registo hoje: foi retirado, e o novo aparece por dar."
+                : "Plano atualizado.");
         return "redirect:/admin/utentes/" + id + "/plano";
     }
 
     @PostMapping("/admin/utentes/{id}/plano/{planoId}/remover")
     String remover(@PathVariable Long id, @PathVariable Long planoId, Principal quem, RedirectAttributes ra) {
+        List<String> antes = planos.alergiasPorPassar(id);
         planos.remover(id, planoId, autor(quem));
-        ra.addFlashAttribute("sucesso", "Medicamento retirado do plano (fica no histórico de alterações).");
+        List<String> perdidas = antes.stream().filter(a -> !planos.alergiasPorPassar(id).contains(a)).toList();
+        ra.addFlashAttribute("sucesso", "Medicamento retirado do plano (fica no histórico de alterações)."
+                + (perdidas.isEmpty() ? "" : " Atenção: as observações tinham uma alergia que não está no perfil de atenção: «"
+                        + String.join("», «", perdidas) + "»."));
         return "redirect:/admin/utentes/" + id + "/plano";
     }
 

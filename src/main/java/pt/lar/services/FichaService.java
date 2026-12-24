@@ -39,7 +39,7 @@ import pt.lar.services.Regras;
 public class FichaService {
 
     public enum Painel {
-        NENHUM, QUEDA, DOR, MEDICACAO, NOTA, REFEICAO, HIDRATACAO, VIGILANCIA, VIGILANCIA_ALERTA, NAO_TOMOU;
+        NENHUM, QUEDA, DOR, MEDICACAO, NOTA, REFEICAO, HIDRATACAO, VIGILANCIA, NAO_TOMOU;
 
         public static Painel de(String s) {
             if (s == null) return NENHUM;
@@ -64,8 +64,13 @@ public class FichaService {
 
     public record Aviso(String texto) {}
 
-    /** {@code naoTomou}: "Recusou (não quis)" quando a toma foi registada como não dada; null nos outros casos. */
-    public record LinhaToma(MedicacaoPlano plano, boolean dada, String horaDada, boolean atraso, String naoTomou) {}
+    /**
+     * {@code naoTomou}: "Recusou (não quis)" quando a toma foi registada como não dada; null nos outros casos.
+     * {@code mudanca}: o que já foi dado hoje antes de a linha mudar (outra dose, ou o medicamento que esta substituiu).
+     * {@code visto}: ver {@link Regras#visto}.
+     */
+    public record LinhaToma(MedicacaoPlano plano, boolean dada, String horaDada, boolean atraso, String naoTomou,
+                            String mudanca, String visto) {}
 
     public record GrupoToma(Horario horario, String hora, List<LinhaToma> linhas) {}
 
@@ -137,12 +142,13 @@ public class FichaService {
                         List<SaudeService.CartaoCondicao> saude, String textoRefeicao, PainelRefeicao refeicao,
                         PesoService.Resumo peso, VigilanciaService.Proxima vigilancia, String textoHidratacao,
                         PainelHidratacao hidratacao, String avisoMadrugada,
-                        FaltasAnteriores faltasAnteriores) {
+                        FaltasAnteriores faltasAnteriores, VigilanciaService.AlertaPorConfirmar alertaVigilancia) {
         public List<LocalDor> locaisDor() {
             return List.of(LocalDor.values());
         }
     }
 
+    private static final String ALERGIA_POR_CONFIRMAR = "nas observações da medicação: confirmar com a enfermagem";
     private static final DateTimeFormatter DIA = DateTimeFormatter.ofPattern("dd/MM");
 
     private final UtenteRepository utentes;
@@ -251,7 +257,8 @@ public class FichaService {
             boolean dada = r != null && !r.isTomaNaoDada();
             porHorario.computeIfAbsent(p.getHorario(), h -> new ArrayList<>()).add(new LinhaToma(
                     p, dada, r == null ? null : fmt.hora(r.getDataHora()), regras.emAtraso(p, r != null, agora),
-                    r != null && !dada ? r.getMotivo().texto() : null));
+                    r != null && !dada ? r.getMotivo().texto() : null, mudanca(p, r, tomasRegistadas),
+                    regras.visto(p, diaMedicacao)));
         }
         List<GrupoToma> grupos = porHorario.entrySet().stream()
                 .map(e -> new GrupoToma(e.getKey(), props.horaDe(e.getKey()).toString(), e.getValue()))
@@ -294,7 +301,7 @@ public class FichaService {
         }
         // Vigilância pós-queda: a próxima verificação aparece no aviso da queda; o painel só abre se houver uma pendente
         VigilanciaService.Proxima proximaVigilancia = vigilanciaService.proxima(utenteId).orElse(null);
-        if ((painel == Painel.VIGILANCIA && (proximaVigilancia == null || !comSessao)) && painel != Painel.VIGILANCIA_ALERTA) painel = Painel.NENHUM;
+        if (painel == Painel.VIGILANCIA && (proximaVigilancia == null || !comSessao)) painel = Painel.NENHUM;
         PainelRefeicao painelRefeicao = null;
         if (painel == Painel.REFEICAO) {
             Refeicao escolhida = refeicaoEscolhida != null ? refeicaoEscolhida : detetada;
@@ -325,7 +332,11 @@ public class FichaService {
         List<String> alertas = new ArrayList<>();
         if (refeicoes.comePouco(utenteId)) alertas.add(RefeicaoService.ALERTA_COME_POUCO);
         if (pesos.perdaDePeso(utenteId)) alertas.add(PesoService.ALERTA_PERDA);
-        Atencao atencao = perfil.map(p -> atencao(p, avisosAcao, alertas)).orElse(new Atencao(false, null, null, null, null, null, null,
+        // Alergia só nas observações da medicação: avisa-se sem PIN, mas sem mostrar o texto (pode ter medicamentos)
+        boolean alergiaNoPlano = !AlergiasNoPlano.porPassar(perfil.map(UtentePerfil::getAlergias).orElse(null),
+                planos.findAtivosDoUtente(utenteId)).isEmpty();
+        if (alergiaNoPlano && perfil.isEmpty()) alertas.add("Alergia — " + ALERGIA_POR_CONFIRMAR);
+        Atencao atencao = perfil.map(p -> atencao(p, avisosAcao, alertas, alergiaNoPlano)).orElse(new Atencao(false, null, null, null, null, null, null,
                 false, List.of(), List.of(), null, avisosAcao, alertas));
         SobreMim sobre = perfil.map(p -> new SobreMim(p.getTratamento(), p.getGostos())).orElse(new SobreMim(null, null));
 
@@ -336,7 +347,19 @@ public class FichaService {
                 textoHidratacao, painelHidratacao, diaMedicacao.equals(hojeCivil) ? null
                         : "Até às " + props.medicacao().inicioDia() + " esta ainda é a medicação de ontem ("
                                 + DIA.format(diaMedicacao) + ").",
-                painel == Painel.MEDICACAO ? faltasAnteriores(utenteId) : null);
+                painel == Painel.MEDICACAO ? faltasAnteriores(utenteId) : null,
+                vigilanciaService.alertaPorConfirmar(utenteId).orElse(null));
+    }
+
+    private String mudanca(MedicacaoPlano p, Registo r, Map<Long, Registo> tomasRegistadas) {
+        if (r != null) return r.getDescricao().equals(p.descricao()) ? null : "Registado como: " + r.getDescricao();
+        for (Long id = p.getSubstituiId(); id != null; id = planos.findById(id).map(MedicacaoPlano::getSubstituiId).orElse(null)) {
+            Registo anterior = tomasRegistadas.get(id);
+            if (anterior != null && !anterior.isTomaNaoDada()) {
+                return "Substitui " + anterior.getDescricao() + ", já dado às " + fmt.hora(anterior.getDataHora());
+            }
+        }
+        return null;
     }
 
     private FaltasAnteriores faltasAnteriores(Long utenteId) {
@@ -345,7 +368,9 @@ public class FichaService {
         return linhas.isEmpty() ? null : new FaltasAnteriores(DIA.format(dia), linhas);
     }
 
-    private Atencao atencao(UtentePerfil p, List<String> avisosAcao, List<String> alertas) {
+    private Atencao atencao(UtentePerfil p, List<String> avisosAcao, List<String> alertas, boolean alergiaNoPlano) {
+        String alergias = !alergiaNoPlano ? p.getAlergias()
+                : (p.getAlergias() == null ? "Há uma " : p.getAlergias() + " · e outra ") + ALERGIA_POR_CONFIRMAR;
         List<Chip> comunicacao = new ArrayList<>();
         if (p.isOuveMalEsq()) comunicacao.add(new Chip("ouvido", "Ouve mal (esq.)"));
         if (p.isOuveMalDir()) comunicacao.add(new Chip("ouvido", "Ouve mal (dir.)"));
@@ -357,7 +382,7 @@ public class FichaService {
                 : (p.getTransferencia() == 1 ? "1 pessoa" : p.getTransferencia() + " pessoas");
         String revisto = "Revisto em " + fmt.data(p.getRevistoEm())
                 + (p.getRevistoPor() != null ? " por " + p.getRevistoPor().getNome() : "");
-        return new Atencao(true, p.getAlergias(), p.getMobilidade().getEtiqueta(), transferencia, p.getRiscoQueda(),
+        return new Atencao(true, alergias, p.getMobilidade().getEtiqueta(), transferencia, p.getRiscoQueda(),
                 p.getTextura().getEtiqueta(), p.getDieta(), p.isAjudaAComer(), comunicacao,
                 p.getAvisos() == null ? List.of() : List.of(p.getAvisos()), revisto, avisosAcao, alertas);
     }

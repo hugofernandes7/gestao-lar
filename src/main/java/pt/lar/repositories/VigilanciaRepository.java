@@ -21,6 +21,16 @@ public interface VigilanciaRepository extends JpaRepository<VigilanciaVerificaca
             + "where p.cancelado = false and p.utente.ativo = true and v.previstaEm < :limite and (r is null or r.anulado = true)")
     List<Long> utentesEmAtraso(Instant limite);
 
+    /** Alertas que ninguém confirmou ainda, do mais recente para o mais antigo (sem registos nem quedas anulados). */
+    @Query("select v from VigilanciaVerificacao v join fetch v.plano p join fetch v.registo r "
+            + "where p.utente.id = :utenteId and p.cancelado = false and r.anulado = false "
+            + "and v.alerta = true and v.alertaVistoEm is null order by v.feitaEm desc")
+    List<VigilanciaVerificacao> alertasPorConfirmar(Long utenteId);
+
+    @Query("select distinct p.utente.id from VigilanciaVerificacao v join v.plano p join v.registo r "
+            + "where p.cancelado = false and r.anulado = false and v.alerta = true and v.alertaVistoEm is null")
+    List<Long> utentesComAlertaPorConfirmar();
+
     @Query("select v from VigilanciaVerificacao v join fetch v.plano p where p.queda.id = :quedaId order by v.ordem")
     List<VigilanciaVerificacao> daQueda(Long quedaId);
 

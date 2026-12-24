@@ -82,6 +82,7 @@ public abstract class BaseIntegracaoTest {
     @Autowired protected RelogioMutavel relogio;
     @Autowired protected UtenteRepository utentes;
     @Autowired protected MedicacaoPlanoRepository planos;
+    @Autowired protected pt.lar.services.Regras regras;
     @Autowired protected MedicacaoPlanoAuditoriaRepository auditoria;
     @Autowired protected RegistoRepository registos;
     @Autowired protected UtilizadorGestaoRepository utilizadores;
@@ -151,6 +152,11 @@ public abstract class BaseIntegracaoTest {
     /** Funcionária de teste com o PIN indicado (BCrypt a sério). */
     protected Funcionario funcionaria(int numero, String nome, String pin) {
         return funcionarioService.criar(numero, nome, pin).funcionario();
+    }
+
+    /** O que vai com o «Dado»: a linha tal como está agora no ecrã. */
+    protected String visto(MedicacaoPlano p) {
+        return regras.visto(planos.findById(p.getId()).orElseThrow(), regras.diaDaMedicacao(relogio.instant()));
     }
 
     protected Utente utente(String nome) {

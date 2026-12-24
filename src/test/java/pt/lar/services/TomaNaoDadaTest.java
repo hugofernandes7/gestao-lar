@@ -191,11 +191,11 @@ class TomaNaoDadaTest extends BaseIntegracaoTest {
         mvc.perform(get(base)).andExpect(redirectedUrl(acesso));
         mvc.perform(post(base + "/NAO_QUIS").header("HX-Request", "true")).andExpect(header().string("HX-Redirect", acesso));
         MockHttpSession s = sessao();
-        assertThat(html(get(base).session(s).header("HX-Request", "true")))
+        assertThat(html(get(base).param("visto", visto(plano)).session(s).header("HX-Request", "true")))
                 .contains("Não tomou: Ramipril 5 mg", "O utente recusou", "Não foi dada", "Falta o medicamento");
         mvc.perform(post(base + "/INVENTADO").session(s)).andExpect(status().isBadRequest());
         assertThat(registos.count()).isZero();
-        assertThat(html(post(base + "/SEM_MEDICAMENTO").session(s))).contains("Não dada (falta o medicamento) às 10:30");
+        assertThat(html(post(base + "/SEM_MEDICAMENTO").param("visto", visto(plano)).session(s))).contains("Não dada (falta o medicamento) às 10:30");
     }
 
     // ---- tratar no /admin as que ficaram sem registo -------------------------------------------------

@@ -22,6 +22,9 @@ public class MedicacaoPlano {
     private String observacoes;
     @Column(nullable = false)
     private boolean ativo = true;
+    /** A linha que esta veio substituir, quando se trocou um medicamento que já tinha registo nesse dia. */
+    @Column(name = "substitui_id")
+    private Long substituiId;
     @Column(name = "criado_em", nullable = false)
     private Instant criadoEm;
     @Column(name = "atualizado_em", nullable = false)
@@ -50,6 +53,8 @@ public class MedicacaoPlano {
     public String getDose() { return dose; }
     public Horario getHorario() { return horario; }
     public String getObservacoes() { return observacoes; }
+    public Long getSubstituiId() { return substituiId; }
+    public void setSubstituiId(Long substituiId) { this.substituiId = substituiId; }
     public boolean isAtivo() { return ativo; }
     public Instant getCriadoEm() { return criadoEm; }
     public Instant getAtualizadoEm() { return atualizadoEm; }
@@ -66,6 +71,21 @@ public class MedicacaoPlano {
         this.ativo = ativo;
         this.atualizadoEm = agora;
         this.atualizadoPor = autor;
+    }
+
+    /** Texto comparável: sem acentos, maiúsculas nem pontuação. */
+    public static String chave(String s) {
+        return java.text.Normalizer.normalize(s, java.text.Normalizer.Form.NFD).replaceAll("\\p{M}", "")
+                .toLowerCase().replaceAll("[^\\p{L}\\p{N}]+", " ").strip();
+    }
+
+    public boolean mesmoMedicamento(String outroNome) {
+        return chave(medicamento).equals(chave(outroNome));
+    }
+
+    /** Se um registo com esta descrição ("Ramipril 5 mg") foi deste medicamento, com esta ou outra dose. */
+    public boolean mesmoMedicamentoNaDescricao(String descricaoDoRegisto) {
+        return (chave(descricaoDoRegisto) + " ").startsWith(chave(medicamento) + " ");
     }
 
     /** Texto curto usado no registo de toma, p.ex. "Paracetamol 1 g". */

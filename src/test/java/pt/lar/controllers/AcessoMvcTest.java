@@ -174,7 +174,7 @@ class AcessoMvcTest extends BaseIntegracaoTest {
                 .andExpect(status().isOk())
                 .andExpect(content().string(Matchers.containsString("Medicação de hoje")))
                 .andExpect(content().string(Matchers.containsString("Paracetamol")));
-        mvc.perform(post(ficha() + "/tomas/" + paracetamol.getId()).session(sessao))
+        mvc.perform(post(ficha() + "/tomas/" + paracetamol.getId()).param("visto", visto(paracetamol)).session(sessao))
                 .andExpect(status().isOk())
                 .andExpect(content().string(Matchers.containsString("dado às")));
 
@@ -194,7 +194,7 @@ class AcessoMvcTest extends BaseIntegracaoTest {
                     .andExpect(status().isOk())
                     .andExpect(content().string(Matchers.containsString("Medicação de hoje")));
         }
-        mvc.perform(post("/tablet/utentes/" + jose.getId() + "/tomas/" + outro.getId()).session(sessao))
+        mvc.perform(post("/tablet/utentes/" + jose.getId() + "/tomas/" + outro.getId()).param("visto", visto(outro)).session(sessao))
                 .andExpect(content().string(Matchers.containsString("dado às")));
     }
 

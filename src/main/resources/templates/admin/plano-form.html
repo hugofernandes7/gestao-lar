@@ -27,7 +27,7 @@
                         th:text="${h.etiqueta + ' (' + horas[h] + ')'}">Manhã</option>
             </select>
         </label>
-        <label>Observações (inclui alergias)
+        <label>Observações <span class="suave pequeno">(as alergias escrevem-se no perfil de atenção)</span>
             <textarea name="observacoes" rows="3" maxlength="500" th:text="${form.observacoes}"></textarea>
         </label>
         <div class="barra">

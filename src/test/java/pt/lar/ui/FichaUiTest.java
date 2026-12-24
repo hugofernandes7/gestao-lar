@@ -201,6 +201,24 @@ class FichaUiTest extends BaseUiTest {
         org.assertj.core.api.Assertions.assertThat(notaGuardada(u, TipoRegisto.TOMA)).isEqualTo("Estava no cabeleireiro");
     }
 
+    @Test
+    void enquantoUmRegistoEstaASerGuardadoOutroToqueNaoCriaOutro() {
+        sessaoRapida();
+        Utente u = utente("Maria Silva");
+        pagina.navigate(url("/tablet/utentes/" + u.getId() + "?painel=queda"));
+        esperarHtmxAssentar();
+        pagina.evaluate("() => { const s = XMLHttpRequest.prototype.send; XMLHttpRequest.prototype.send = function (b) { setTimeout(() => s.call(this, b), 600); }; }");
+        botao("Sem lesão").click();
+        botao("Com lesão").click();                              // a rede está lenta e o painel ainda não mudou
+        assertThat(pagina.locator(".mensagem")).containsText("Queda");
+        pagina.waitForTimeout(1500);                             // tempo de sobra para um segundo pedido, se existisse
+        assertThat(pagina.locator(".hoje")).containsText("sem lesão");
+        org.assertj.core.api.Assertions.assertThat(registos.findAll()).hasSize(1);
+
+        tocar(botao("Banho"));                                   // e a ficha continua a funcionar
+        assertThat(pagina.locator(".btn-feito")).containsText("Banho feito");
+    }
+
     // ---- nota pela secção "Hoje" (mais tarde, depois dos 10 s) ------------------------------
 
     @Test

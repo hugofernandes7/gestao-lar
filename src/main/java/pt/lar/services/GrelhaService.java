@@ -19,7 +19,7 @@ import pt.lar.services.Regras;
 @Transactional(readOnly = true)
 public class GrelhaService {
 
-    public record CartaoUtente(Utente utente, boolean ocorrencia, boolean atraso, boolean vigilancia) {}
+    public record CartaoUtente(Utente utente, boolean ocorrencia, boolean atraso, boolean vigilancia, boolean alertaVigilancia) {}
 
     private final UtenteRepository utentes;
     private final RegistoRepository registos;
@@ -53,10 +53,12 @@ public class GrelhaService {
                 .collect(Collectors.toSet());
 
         Set<Long> comVigilancia = vigilancia.utentesEmAtraso();
+        Set<Long> comAlerta = vigilancia.utentesComAlertaPorConfirmar();
 
         return utentes.findByAtivoTrueOrderByIdAsc().stream()
                 .sorted(Comparator.comparingInt((Utente u) -> numeroQuarto(u.getQuarto())).thenComparing(Utente::getNome))
-                .map(u -> new CartaoUtente(u, comOcorrencia.contains(u.getId()), comAtraso.contains(u.getId()), comVigilancia.contains(u.getId())))
+                .map(u -> new CartaoUtente(u, comOcorrencia.contains(u.getId()), comAtraso.contains(u.getId()), comVigilancia.contains(u.getId()),
+                        comAlerta.contains(u.getId())))
                 .toList();
     }
 

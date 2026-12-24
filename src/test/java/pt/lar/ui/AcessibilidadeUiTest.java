@@ -186,6 +186,9 @@ class AcessibilidadeUiTest extends BaseVisualTest {
         tocar(pagina.locator("[data-guardar]"));
         pagina.waitForSelector(".painel-alerta-vigilancia");
         verificar("ficha: avisar a enfermagem agora");
+        pagina.navigate(url("/tablet"));
+        pagina.waitForSelector(".selo-alerta");
+        verificar("grelha: selo avisar a enfermagem");
         relogio.definir("2026-11-04T11:30:00");                      // a 4.ª (04/11 10:30) está em atraso desde as 11:00
         pagina.navigate(url("/tablet"));
         pagina.waitForSelector(".selo-vigilancia");

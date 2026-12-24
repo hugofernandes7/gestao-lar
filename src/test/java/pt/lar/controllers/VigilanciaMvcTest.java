@@ -164,6 +164,34 @@ class VigilanciaMvcTest extends BaseIntegracaoTest {
     }
 
     @Test
+    void oAlertaFicaNaFichaENaGrelhaAteAlguemConfirmarComPin() throws Exception {
+        MockHttpSession s = entrar();
+        corpo(guardar("nao", "FORTE", "NAO_SE_MOVE").session(s));
+        String avisada = ficha() + "/vigilancia/" + primeira() + "/avisada";
+
+        relogio.avancar(java.time.Duration.ofHours(3));                 // a sessão acabou, o ecrã mudou muitas vezes
+        assertThat(corpo(get(ficha()))).contains("Avisar a enfermagem agora", "Vigilância 1 de 4, em 03/11/2026 10:30")
+                .doesNotContain("não se move");
+        assertThat(corpo(get("/tablet"))).contains("selo-alerta");
+        mvc.perform(post(avisada).header("HX-Request", "true"))
+                .andExpect(header().string("HX-Redirect", "/tablet/acesso?utente=" + maria.getId()));
+        assertThat(corpo(get(ficha()))).as("sem PIN não se confirma").contains("Avisar a enfermagem agora");
+
+        assertThat(corpo(post(avisada).session(entrar()).header("HX-Request", "true"))).doesNotContain("Avisar a enfermagem agora");
+        assertThat(corpo(get("/tablet"))).doesNotContain("selo-alerta");
+        assertThat(corpo(get("/admin/historico?dia=2026-11-03&tipo=VIGILANCIA").with(user("x").roles("ENFERMEIRO"))))
+                .contains("avisada por Ana Ferreira em 03/11/2026 13:30");
+    }
+
+    @Test
+    void umRegistoNormalNaoDeixaAlertaEUmaQuedaAnuladaTiraO() throws Exception {
+        corpo(guardar("sim", "FORTE", "SIM").session(entrar()));
+        registoService.anularNoAdmin(quedaId, null);
+        assertThat(corpo(get(ficha()))).doesNotContain("Avisar a enfermagem agora");
+        assertThat(corpo(get("/tablet"))).doesNotContain("selo-alerta");
+    }
+
+    @Test
     void aVerificacaoDeOutroUtenteDaNotFound() throws Exception {
         Utente outro = utente("José");
         mvc.perform(post("/tablet/utentes/" + outro.getId() + "/vigilancia/" + primeira()).param("consciente", "sim")

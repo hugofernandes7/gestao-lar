@@ -49,6 +49,9 @@ public class VigilanciaService {
         }
     }
 
+    /** «Avisar a enfermagem agora», até alguém confirmar. Sem as respostas: vê-se sem PIN. */
+    public record AlertaPorConfirmar(Long verificacaoId, String texto) {}
+
     public record Feita(Registo registo, VigilanciaVerificacao verificacao, boolean alerta) {}
 
     /** Faltou responder a alguma das 3 perguntas (ou o valor não existe). Nada foi gravado. */
@@ -120,6 +123,28 @@ public class VigilanciaService {
         return Set.copyOf(verificacoes.utentesEmAtraso(limite));
     }
 
+    @Transactional(readOnly = true)
+    public Optional<AlertaPorConfirmar> alertaPorConfirmar(Long utenteId) {
+        return verificacoes.alertasPorConfirmar(utenteId).stream().findFirst().map(v ->
+                new AlertaPorConfirmar(v.getId(), v.getRegisto().getDescricao() + ", em " + fmt.dataHora(v.getFeitaEm())));
+    }
+
+    /** Utentes com um alerta que ninguém confirmou (selo vermelho da grelha). */
+    @Transactional(readOnly = true)
+    public Set<Long> utentesComAlertaPorConfirmar() {
+        return Set.copyOf(verificacoes.utentesComAlertaPorConfirmar());
+    }
+
+    /** «Já avisei a enfermagem»: guarda quem e quando. Repetir não altera a primeira confirmação. */
+    @Transactional
+    public void confirmarAlerta(Long utenteId, Long verificacaoId, Funcionario por) {
+        if (por == null) throw new SessaoNecessariaException(utenteId, TipoRegisto.VIGILANCIA);
+        VigilanciaVerificacao v = verificacoes.comPlano(verificacaoId)
+                .filter(x -> x.getPlano().getUtente().getId().equals(utenteId) && x.isAlerta())
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
+        if (v.getAlertaVistoEm() == null) v.confirmarAlerta(clock.instant(), por);
+    }
+
     /** Valida (3 respostas obrigatórias), grava o registo VIGILANCIA e a verificação. Exige sempre sessão. */
     @Transactional
     public Feita registar(Long utenteId, Long verificacaoId, Respostas r, Funcionario por) {
@@ -182,7 +207,12 @@ public class VigilanciaService {
                 + " · " + textoDor(v.getDor()) + " · " + textoMove(v.getMoveComoHabitual());
         long atraso = Duration.between(v.getPrevistaEm(), v.getFeitaEm()).toMinutes();
         if (atraso > props.vigilancia().toleranciaMinutos()) s += " · feita com " + atraso + " min de atraso";
-        if (v.isAlerta()) s += " · ALERTA: avisar enfermagem";
+        if (v.isAlerta()) {
+            s += " · ALERTA: avisar enfermagem";
+            if (v.getAlertaVistoPor() != null) {
+                s += " (avisada por " + v.getAlertaVistoPor().getNome() + " em " + fmt.dataHora(v.getAlertaVistoEm()) + ")";
+            }
+        }
         return s;
     }
 

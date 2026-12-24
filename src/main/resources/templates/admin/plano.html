@@ -13,9 +13,15 @@
         <a class="botao" th:href="@{/admin/utentes/{id}/plano/novo(id=${utente.id})}">Adicionar medicamento</a>
     </div>
 
+    <div class="alerta alerta-erro" role="alert" th:unless="${alergiasPorPassar.isEmpty()}">
+        Há uma alergia nas observações que não está no perfil de atenção:
+        <strong th:each="a : ${alergiasPorPassar}" th:text="${'«' + a + '» '}">«ALERGIA: penicilina»</strong>
+        <a th:href="@{/admin/utentes/{id}/perfil(id=${utente.id})}">Escrever no perfil</a>
+    </div>
+
     <p class="suave" th:if="${linhas.isEmpty()}">Este utente não tem medicação prescrita.</p>
     <table class="tabela" th:unless="${linhas.isEmpty()}">
-        <thead><tr><th>Horário</th><th>Medicamento</th><th>Dose</th><th>Observações / alergias</th><th>Última alteração</th><th class="acoes">Ações</th></tr></thead>
+        <thead><tr><th>Horário</th><th>Medicamento</th><th>Dose</th><th>Observações</th><th>Última alteração</th><th class="acoes">Ações</th></tr></thead>
         <tbody>
         <tr th:each="p : ${linhas}">
             <td><span th:text="${p.horario.etiqueta}">Manhã</span></td>

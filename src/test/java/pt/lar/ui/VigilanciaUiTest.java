@@ -152,7 +152,10 @@ class VigilanciaUiTest extends BaseVisualTest {
         assertThat(pagina.locator(".painel-alerta-vigilancia h2")).hasText("Avisar a enfermagem agora");
         org.assertj.core.api.Assertions.assertThat(vigilanciaVerificacoes.daQueda(quedaId).get(0).isAlerta()).isTrue();
 
-        tocar(botao("Percebi"));
+        pagina.navigate(url("/tablet"));                            // sair do ecrã não o faz desaparecer
+        assertThat(pagina.locator("a[href*='/utentes/" + quarto1.getId() + "'] .selo-alerta")).containsText("Avisar a enfermagem");
+        abrirFicha();
+        tocar(botao("Já avisei"));
         assertThat(pagina.locator(".painel-alerta-vigilancia")).hasCount(0);
     }
 

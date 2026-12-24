@@ -29,6 +29,8 @@ class FichaEmergenciaTest extends BaseIntegracaoTest {
     @Autowired FichaEmergenciaService fichaEmergencia;
     @Autowired PerfilService perfis;
     @Autowired RegistoService registoService;
+    @Autowired PlanoService planoService;
+    @Autowired FichaService fichaService;
 
     private Utente maria;
     private UtilizadorGestao enfermeira;
@@ -165,5 +167,59 @@ class FichaEmergenciaTest extends BaseIntegracaoTest {
                 .isInstanceOf(org.springframework.web.server.ResponseStatusException.class);
         fichaEmergencia.emitir(maria.getId(), null, enfermeira, false);        // o /admin ainda a pode emitir
         assertThat(fichaEmergencia.emissoesRecentes(10)).hasSize(3);
+    }
+
+    // ---- caracteres e alergias -----------------------------------------------------------------------
+
+    private String pdf() throws Exception {
+        return texto(fichaEmergencia.emitir(maria.getId(), null, enfermeira, false).bytes());
+    }
+
+    private void prescrever(String medicamento, String dose, String observacoes) {
+        planos.save(new pt.lar.models.MedicacaoPlano(maria, medicamento, dose, Horario.MANHA, observacoes, relogio.instant(), enfermeira));
+    }
+
+    @Test
+    void oPdfNaoApagaNenhumCaracter() throws Exception {
+        prescrever("Levotiroxina", "50 \u03bcg", "INR \u2265 3 ou FC \u2264 50 \u2192 ligar 112");       // μ grego, ≥, ≤, →
+        prescrever("\u03b2-bloqueante", "25 \u00b5g", null);                                          // β e µ (micro)
+        maria.setContactoNome("\u0141ukasz \u0218tefan");                                            // Ł, Ș
+        maria.setMedicoAssistente("Jo\u0061\u0303o \ud83d\ude42");                                    // ã em duas partes, emoji
+        utentes.save(maria);
+
+        assertThat(pdf()).contains("50 \u03bcg", "INR \u2265 3 ou FC \u2264 50 \u2192 ligar 112", "\u03b2-bloqueante", "25 \u00b5g",
+                "\u0141ukasz \u0218tefan", "Jo\u00e3o ?");
+    }
+
+    @Test
+    void umaAlergiaSoNasObservacoesDaMedicacaoNuncaSaiComoSemAlergias() throws Exception {
+        prescrever("Paracetamol", "1 g", "ALERGIA: penicilina");
+        assertThat(pdf()).as("perfil por preencher").contains("ALERGIAS: Por confirmar, nas observações da medicação: «ALERGIA: penicilina»");
+
+        perfis.guardar(maria.getId(), Dados.padrao(), enfermeira);
+        assertThat(pdf()).contains("«ALERGIA: penicilina»").doesNotContain("Nenhuma alergia registada");
+        var atencao = fichaService.montar(maria.getId(), FichaService.Painel.NENHUM, null, null).atencao();
+        assertThat(atencao.alergias()).contains("confirmar com a enfermagem").doesNotContain("penicilina");
+        assertThat(planoService.alergiasPorPassar(maria.getId())).containsExactly("ALERGIA: penicilina");
+
+        comAlergias("Marisco");
+        assertThat(pdf()).contains("ALERGIAS: Marisco. Também nas observações da medicação: «ALERGIA: penicilina»");
+
+        comAlergias("Marisco, Penicilina");                                      // já está no perfil: não se repete
+        assertThat(pdf()).contains("ALERGIAS: Marisco, Penicilina").doesNotContain("Também nas observações");
+        assertThat(planoService.alergiasPorPassar(maria.getId())).isEmpty();
+    }
+
+    @Test
+    void semAlergiasConhecidasNasObservacoesNaoEUmaAlergia() throws Exception {
+        perfis.guardar(maria.getId(), Dados.padrao(), enfermeira);
+        prescrever("Paracetamol", "1 g", "Sem alergias conhecidas");
+        assertThat(pdf()).contains("Nenhuma alergia registada no lar.");
+    }
+
+    private void comAlergias(String a) {
+        Dados d = Dados.padrao();
+        perfis.guardar(maria.getId(), new Dados(a, d.mobilidade(), d.transferencia(), d.riscoQueda(), d.textura(), d.dieta(),
+                false, false, false, false, false, false, false, null, null, null), enfermeira);
     }
 }

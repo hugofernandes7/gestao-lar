@@ -122,4 +122,19 @@ class SaudeUiTest extends BaseVisualTest {
         assertThat(pagina.locator("body")).not().containsText(Pattern.compile("diabetes \\(com insulina\\)", Pattern.CASE_INSENSITIVE));
         assertThat(pagina.locator("body")).not().containsText(Pattern.compile("insulina", Pattern.CASE_INSENSITIVE));
     }
+
+    @Test
+    void aFichaDeEmergenciaDescarregaOPdfEComASessaoExpiradaPedeOPin() {
+        iniciarSessao(1, "1111");
+        pagina.navigate(url("/tablet/utentes/" + quarto4.getId() + "?aba=saude"));
+        var ficha = pagina.waitForDownload(() -> pagina.locator(".btn-emergencia").click());
+        assertThat(ficha.suggestedFilename()).startsWith("ficha-emergencia-").endsWith(".pdf");
+        assertThat(pagina.locator(".saude")).isVisible();                       // a página não muda
+
+        relogio.avancar(Duration.ofMinutes(3));
+        pagina.locator(".btn-emergencia").click();                              // antes descarregava a página de acesso
+        pagina.waitForURL("**/tablet/acesso**");
+        entrarComPin(1, "1111");
+        pagina.waitForSelector(".btn-emergencia");                              // de volta ao botão
+    }
 }

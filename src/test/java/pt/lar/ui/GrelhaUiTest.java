@@ -46,6 +46,7 @@ class GrelhaUiTest extends BaseUiTest {
         tocar(botao("Queda"));
         tocar(botao("Com lesão"));
         tocar(botao("Desfazer"));
+        esperarHtmxAssentar();                                  // sair antes da resposta mostrava a grelha antiga
         pagina.getByRole(com.microsoft.playwright.options.AriaRole.LINK,
                 new com.microsoft.playwright.Page.GetByRoleOptions().setName("Voltar")).click();
         assertThat(pagina.locator(".faixa")).hasCount(0);
@@ -53,6 +54,7 @@ class GrelhaUiTest extends BaseUiTest {
         pagina.locator(".cartao").click();
         tocar(botao("Queda"));
         tocar(botao("Com lesão"));
+        esperarHtmxAssentar();
         pagina.getByRole(com.microsoft.playwright.options.AriaRole.LINK,
                 new com.microsoft.playwright.Page.GetByRoleOptions().setName("Voltar")).click();
         assertThat(pagina.locator(".faixa")).hasText(Pattern.compile("Ocorrência", Pattern.CASE_INSENSITIVE));

@@ -175,6 +175,20 @@ public class RegistoService {
     }
 
     /**
+     * Compara o que estava no ecrã ({@link Regras#visto}) com o que vale agora. Devolve o aviso a mostrar, ou null se
+     * está tudo igual. Sem o dado ({@code visto} null) também não se regista: não se sabe o que a funcionária viu.
+     */
+    @Transactional(readOnly = true)
+    public String ecraDesatualizado(Long utenteId, Long planoId, String visto) {
+        MedicacaoPlano plano = planos.findById(planoId).filter(p -> p.getUtente().getId().equals(utenteId))
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
+        LocalDate dia = regras.diaDaMedicacao(clock.instant());
+        if (plano.isAtivo() && regras.visto(plano, dia).equals(visto)) return null;
+        return (visto != null && !visto.startsWith(dia + "_") ? "Começou um novo dia de medicação." : "O plano de medicação mudou.")
+                + " Nada ficou registado: confirme a lista e toque outra vez.";
+    }
+
+    /**
      * Toma recusada ou não dada, com o motivo. Se a toma do dia já tem registo (dada ou não), não se mexe em nada: uma
      * toma dada só deixa de o ser com «Desfazer» ou anulada no /admin.
      */

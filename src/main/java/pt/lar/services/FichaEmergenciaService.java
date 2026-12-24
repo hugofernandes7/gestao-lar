@@ -57,13 +57,14 @@ public class FichaEmergenciaService {
 
     /**
      * Os dados da ficha, já formatados para o PDF. {@code null} (ou lista vazia) significa «não registado»; é o
-     * desenho do PDF que o escreve como tal. {@code alergias}: null só quando o perfil de atenção nunca foi preenchido.
+     * desenho do PDF que o escreve como tal. {@code alergiasNoPlano}: observações da medicação com alergias que não
+     * estão no perfil.
      */
     public record FichaEmergencia(String lar, String emitidaEm, String emitidaPor,
                                   String nome, String quarto, String idade, String dataNascimento, String sexo,
                                   String numeroUtenteSns, String contactoNome, String contactoParentesco,
                                   String contactoTelefone, String medicoAssistente,
-                                  String alergias, boolean perfilPreenchido,
+                                  String alergias, boolean perfilPreenchido, List<String> alergiasNoPlano,
                                   List<LinhaCondicao> condicoes, List<LinhaMedicacao> medicacao,
                                   List<Par> estadoFuncional, String peso,
                                   List<LinhaOcorrencia> ocorrencias, String infoEmergencia) {}
@@ -144,7 +145,7 @@ public class FichaEmergenciaService {
 
         List<LinhaMedicacao> listaMedicacao = new ArrayList<>();
         for (MedicacaoPlano p : planos.findAtivosDoUtente(id)) {
-            String ultima = ultimaToma(p.getId());
+            String ultima = ultimaToma(p);
             listaMedicacao.add(new LinhaMedicacao(p.getMedicamento(), p.getDose(),
                     p.getHorario().getEtiqueta() + " (" + props.horaDe(p.getHorario()) + ")", p.getObservacoes(), ultima));
         }
@@ -164,22 +165,42 @@ public class FichaEmergenciaService {
                 nascimento, u.getSexo() == null ? null : u.getSexo().getEtiqueta(), u.getNumeroUtenteSns(),
                 u.getContactoNome(), u.getContactoParentesco(), u.getContactoTelefone(), u.getMedicoAssistente(),
                 perfil.map(UtentePerfil::getAlergias).orElse(null), perfil.isPresent(),
+                AlergiasNoPlano.porPassar(perfil.map(UtentePerfil::getAlergias).orElse(null), planos.findAtivosDoUtente(id)),
                 listaCondicoes, listaMedicacao, perfil.map(this::estadoFuncional).orElse(List.of()), peso,
                 ocorrencias, u.getInfoEmergencia());
     }
 
     /**
      * A última toma dada e, se depois dela houve uma recusada ou não dada, também essa: quem trata tem de saber que o
-     * utente pode não ter tomado o medicamento.
+     * utente pode não ter tomado o medicamento. Se a linha mudou, diz o que foi mesmo dado: nunca atribui ao medicamento
+     * (ou à dose) de agora uma toma de outro.
      */
-    private String ultimaToma(Long planoId) {
-        Optional<Registo> dada = registos.findFirstByMedicacaoPlanoIdAndTipoAndMotivoIsNullAndAnuladoFalseOrderByDataHoraDesc(planoId, TipoRegisto.TOMA);
+    private String ultimaToma(MedicacaoPlano p) {
+        Long planoId = p.getId();
+        Optional<Registo> daLinha = ultimaDada(planoId);
+        for (Long id = p.getSubstituiId(); daLinha.isEmpty() && id != null;
+                id = planos.findById(id).map(MedicacaoPlano::getSubstituiId).orElse(null)) {
+            daLinha = ultimaDada(id);                                 // o medicamento que esta linha substituiu
+        }
+        Optional<Registo> dada = daLinha;
         Optional<Registo> falhada = registos.findFirstByMedicacaoPlanoIdAndTipoAndMotivoIsNotNullAndAnuladoFalseOrderByDataHoraDesc(planoId, TipoRegisto.TOMA)
                 .filter(f -> dada.isEmpty() || f.getDataHora().isAfter(dada.get().getDataHora()));
-        String texto = dada.map(this::quandoFoiAToma).orElse(null);
+        String texto = dada.map(r -> oQueFoiDado(p, r)).orElse(null);
         if (falhada.isEmpty()) return texto;
         Registo f = falhada.get();
-        return (texto == null ? "nenhuma dada" : texto) + ". " + f.getMotivo().texto() + " em " + quandoFoiAToma(f);
+        String outro = MedicacaoPlano.chave(f.getDescricao()).equals(MedicacaoPlano.chave(p.descricao())) ? "" : " (" + f.getDescricao() + ")";
+        return (texto == null ? "nenhuma dada" : texto) + ". " + f.getMotivo().texto() + " em " + quandoFoiAToma(f) + outro;
+    }
+
+    private Optional<Registo> ultimaDada(Long planoId) {
+        return registos.findFirstByMedicacaoPlanoIdAndTipoAndMotivoIsNullAndAnuladoFalseOrderByDataHoraDesc(planoId, TipoRegisto.TOMA);
+    }
+
+    private String oQueFoiDado(MedicacaoPlano p, Registo r) {
+        if (MedicacaoPlano.chave(r.getDescricao()).equals(MedicacaoPlano.chave(p.descricao()))) return quandoFoiAToma(r);
+        return p.mesmoMedicamentoNaDescricao(r.getDescricao())
+                ? quandoFoiAToma(r) + " (foi dado: " + r.getDescricao() + ")"
+                : "nenhuma deste medicamento. Antes: " + r.getDescricao() + ", dado em " + quandoFoiAToma(r);
     }
 
     private String quandoFoiAToma(Registo r) {
