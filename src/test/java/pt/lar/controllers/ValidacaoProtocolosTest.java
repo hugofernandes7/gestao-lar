@@ -56,6 +56,9 @@ class ValidacaoProtocolosTest extends BaseIntegracaoTest {
                 .andReturn().getResponse().getContentAsString();
     }
 
+    /** O que a página do protocolo leva consigo: a impressão do texto que mostra. */
+    private String lido(String codigo) { return saudeService.protocolo(codigo).impressao(); }
+
     private void desvalidar(String codigo) {
         jdbc.update("update condicao_protocolo set validado_em = null, validado_por = null where codigo = ?", codigo);
     }
@@ -150,10 +153,10 @@ class ValidacaoProtocolosTest extends BaseIntegracaoTest {
         desvalidar("EPILEPSIA");
         assertThat(saudeService.protocolo("EPILEPSIA").isValidado()).isFalse();
 
-        assertThatThrownBy(() -> saudeService.validar("EPILEPSIA", gerontologo)).isInstanceOf(SaudeInvalidaException.class);
+        assertThatThrownBy(() -> saudeService.validar("EPILEPSIA", lido("EPILEPSIA"), gerontologo)).isInstanceOf(SaudeInvalidaException.class);
         assertThat(saudeService.protocolo("EPILEPSIA").isValidado()).isFalse();
 
-        saudeService.validar("EPILEPSIA", enfermeira);
+        saudeService.validar("EPILEPSIA", lido("EPILEPSIA"), enfermeira);
 
         assertThat(saudeService.protocolo("EPILEPSIA").isValidado()).isTrue();
         assertThat(jdbc.queryForObject("select u.nome from condicao_protocolo c join utilizador_gestao u on u.id = c.validado_por where c.codigo = 'EPILEPSIA'", String.class))
@@ -163,7 +166,7 @@ class ValidacaoProtocolosTest extends BaseIntegracaoTest {
 
     @Test
     void editarUmProtocoloValidadoVoltaAPoloPorValidar() {
-        saudeService.validar("EPILEPSIA", enfermeira);
+        saudeService.validar("EPILEPSIA", lido("EPILEPSIA"), enfermeira);
         assertThat(saudeService.protocolo("EPILEPSIA").isValidado()).isTrue();
 
         saudeService.editarProtocolo("EPILEPSIA", "Epilepsia", "Outro passo", "Proteger a cabeça.", enfermeira);
@@ -200,7 +203,7 @@ class ValidacaoProtocolosTest extends BaseIntegracaoTest {
         String form = mvc.perform(get("/admin/protocolos/EPILEPSIA").with(admin())).andReturn().getResponse().getContentAsString();
         assertThat(form).contains("Validar este protocolo");
 
-        mvc.perform(post("/admin/protocolos/EPILEPSIA/validar").with(admin()).with(csrf())).andExpect(flash().attributeExists("sucesso"));
+        mvc.perform(post("/admin/protocolos/EPILEPSIA/validar").param("lido", lido("EPILEPSIA")).with(admin()).with(csrf())).andExpect(flash().attributeExists("sucesso"));
         assertThat(saudeService.protocolo("EPILEPSIA").isValidado()).isTrue();
         assertThat(mvc.perform(get("/admin/protocolos/EPILEPSIA").with(admin())).andReturn().getResponse().getContentAsString())
                 .contains("Validado por Enfermeira Ana").doesNotContain("Validar este protocolo");
@@ -209,7 +212,7 @@ class ValidacaoProtocolosTest extends BaseIntegracaoTest {
     @Test
     void gerontologoNaoValidaPeloAdmin() throws Exception {
         desvalidar("EPILEPSIA");
-        mvc.perform(post("/admin/protocolos/EPILEPSIA/validar").with(user("gerontologo").roles("GERONTOLOGO")).with(csrf()))
+        mvc.perform(post("/admin/protocolos/EPILEPSIA/validar").param("lido", lido("EPILEPSIA")).with(user("gerontologo").roles("GERONTOLOGO")).with(csrf()))
                 .andExpect(flash().attributeExists("erro"));
         assertThat(saudeService.protocolo("EPILEPSIA").isValidado()).isFalse();
     }

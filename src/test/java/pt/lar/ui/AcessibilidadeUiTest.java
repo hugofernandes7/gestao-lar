@@ -134,6 +134,23 @@ class AcessibilidadeUiTest extends BaseVisualTest {
         entrarNoAdmin();
         pagina.navigate(url("/admin/utentes/" + quarto4.getId() + "/perfil"));
         verificar("admin: perfil");
+
+        // outra janela grava uma alergia; esta, já aberta, muda outra coisa e guarda: aviso, com a alergia no formulário
+        com.microsoft.playwright.Page outra = pagina.context().newPage();
+        outra.navigate(url("/admin/utentes/" + quarto4.getId() + "/perfil"));
+        outra.fill("input[name=alergias]", "Penicilina");
+        outra.click("main form.formulario button[type=submit]");
+        outra.waitForSelector(".alerta-ok");
+        outra.close();
+        pagina.fill("textarea[name=gostos]", "Gosta de fado");
+        pagina.click("main form.formulario button[type=submit]");
+        pagina.waitForSelector(".alerta-erro");
+        assertThat(pagina.inputValue("input[name=alergias]")).isEqualTo("Penicilina");
+        assertThat(pagina.inputValue("textarea[name=gostos]")).isEqualTo("Gosta de fado");
+        verificar("admin: perfil mudado por outra pessoa");
+        pagina.click("main form.formulario button[type=submit]");
+        pagina.waitForSelector(".alerta-ok");
+        assertThat(pagina.inputValue("input[name=alergias]")).isEqualTo("Penicilina");
     }
 
     @Test

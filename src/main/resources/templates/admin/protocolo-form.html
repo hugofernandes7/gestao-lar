@@ -16,6 +16,7 @@
     <p class="suave" th:unless="${validado}">Enquanto estiver por validar, o tablet mostra «Protocolo por validar pela
         enfermagem» em vez do texto, e o aviso de atuação não aparece no bloco Atenção.</p>
     <form method="post" th:action="@{/admin/protocolos/{c}/validar(c=${c.codigo})}" th:unless="${validado}">
+        <input type="hidden" name="lido" th:value="${c.impressao()}">
         <button type="submit" class="botao">Validar este protocolo (enfermagem)</button>
     </form>
 

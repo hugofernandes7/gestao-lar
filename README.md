@@ -273,6 +273,10 @@ Se usares outra rede, é o IPv4 do adaptador ligado a essa rede.
   estruturados, com listas fechadas). Cada gravação marca o perfil como **revisto em / por** (é o que o tablet
   mostra) e guarda uma **versão completa** na auditoria (`utente_perfil_auditoria`); a página mostra o histórico
   com o que mudou em cada versão (ex.: "Risco de queda: Médio → Alto").
+  - **Duas pessoas no mesmo perfil:** se alguém gravar depois de abrires o formulário, o teu «Guardar» não grava por
+    cima. O formulário volta com as alterações de ambos e um aviso a dizer quem mudou, quando e o quê; revês e guardas
+    outra vez. Se os dois mudaram o mesmo campo, fica o teu e o aviso mostra o outro valor. As **alergias** são a
+    exceção: ficam todas.
 - **Funcionárias** (`/admin/funcionarios`): criar, editar o nome, desativar/reativar e **repor o PIN**. O
   **número** (1–9999) é atribuído sem zeros à esquerda, é proposto o seguinte ao maior já usado (incluindo
   desativadas; pode ser alterado) e **nunca é reutilizado** nem editável depois. O PIN é guardado só como hash
@@ -291,8 +295,11 @@ Se usares outra rede, é o IPv4 do adaptador ligado a essa rede.
     valida. **Qualquer edição (ou uma condição nova) volta a pô-lo «por validar».** No tablet, um protocolo por
     validar mostra «Protocolo por validar pela enfermagem» em vez do texto e o seu aviso de atuação **não aparece** no
     bloco Atenção.
+  - Só se valida o **texto que estava na página**: se alguém o mudou entretanto, a validação é recusada, com quem e
+    quando, para se ler o texto atual.
   - Os textos de partida estão marcados **[DEMO]** (genéricos, não são clínicos) e a V8 deixa-os todos por validar; a demo
-    traz 3 validados pela enfermeira de demonstração (anticoagulado, diabetes com insulina, demência).
+    traz 3 validados pela enfermeira de demonstração (anticoagulado, diabetes com insulina, demência). «Repor dados de
+    demonstração» só mexe na validação dos textos de origem: um protocolo editado fica como está, validado ou não.
   - **Antes de qualquer uso real, a enfermagem tem de escrever e validar os protocolos.**
 - **Condições do utente** (botão «Condições» na lista de utentes): adicionar, editar (detalhe, desde, notas) e
   desativar/reativar; guarda quem e quando. Só uma condição ativa de cada tipo (exceto «Outra», que exige detalhe).
@@ -328,7 +335,7 @@ Se usares outra rede, é o IPv4 do adaptador ligado a essa rede.
 | Banho | no máximo 1 registo ativo por utente por dia |
 | Toma | no máximo 1 registo ativo por linha de plano (medicamento + horário) por dia |
 | Atraso | agora **>** horário + 60 min e sem toma ativa hoje; uma linha criada (ou com horário mudado) depois do horário de hoje não conta como atraso |
-| Dia de medicação, refeições e hidratação | começa às 05:00 (`lar.medicacao.inicio-dia`), não à meia-noite: a toma das 22:00 dada às 00:10, ou a ceia registada às 00:20, contam para a véspera. Tem de ser antes do primeiro horário (senão a aplicação não arranca) |
+| Dia de medicação, refeições e hidratação | começa às 05:00 (`lar.medicacao.inicio-dia`), não à meia-noite: a toma das 22:00 dada às 00:10, ou a ceia registada às 00:20, contam para a véspera. Tem de ser antes do primeiro horário (senão a aplicação não arranca). A V17 passou para a véspera as tomas do jantar e do deitar registadas de madrugada antes desta regra, exceto se a véspera já tinha registo |
 | Ecrã desatualizado | «Dado» e «Não tomou» só gravam se o dia de medicação e a linha do plano forem os que estavam no ecrã; se mudaram, nada fica registado e a lista volta atualizada |
 | Medicação sem registo | toma prescrita à hora prevista (segundo as versões do plano), sem registo ativo passada a tolerância. Fica visível no dia respetivo do histórico; os períodos em que o utente esteve desativado não contam, nem para o «Em atraso» (o painel de Medicação avisa que estava fora a essa hora). Se a hora do mesmo medicamento mudar nesse dia, só conta a hora nova |
 | Ocorrência recente | queda ou dor com menos de 48 h (limite inclusivo) |
@@ -393,6 +400,7 @@ nessa altura; depois funciona offline. Para correr só os testes sem interface: 
 | `PerfilServiceTest` | perfil de atenção: gravar, revisto em/por, versões e diferenças, textos vazios, restrições da BD, cascata ao apagar o utente, perfis da demo |
 | `FichaAtencaoTest` | o que a ficha mostra em «Atenção» e «Sobre mim» (sem perfil, completo, transferência 1/2 pessoas) |
 | `AdminPerfilTest` | formulário do admin: exige login, valida, grava, mostra o histórico, e o tablet reflete o que foi gravado |
+| `PerfilSimultaneoTest` | duas pessoas com o mesmo perfil aberto: a alergia gravada não se perde (perfil novo, campo esvaziado, mudado pelos dois, erro de validação a meio, pedidos no mesmo instante) |
 | `AtencaoUiTest` | **«Atenção» e os 4 botões de ação visíveis sem scroll a 1280×800 nas 15 fichas**; alergias com contorno escuro (sem vermelho/laranja); «Sobre mim» só leitura; registar continua a custar os mesmos toques |
 | `AcessibilidadeUiTest` | **axe-core** (WCAG 2.0/2.1 A e AA, incluindo contraste) em todos os ecrãs do tablet e do admin, incluindo «Atenção», «Sobre mim», o acesso (número, PIN, erro, «Olá»), a barra com sessão e as páginas de funcionárias e acessos |
 | `AspetoUiTest` | grelha 5×3 sem scroll, nomes longos em 2 linhas sem corte e ≥ 21 px, foto do cartão grande, botões ≥ 2 cm |
@@ -410,11 +418,13 @@ nessa altura; depois funciona offline. Para correr só os testes sem interface: 
 | `AdminSaudeTest` | `/admin/protocolos`, condições do utente, acessos à Saúde; login, CSRF, 404 entre utentes |
 | `SaudeUiTest` | fluxo completo no Chromium: ficha → Saúde → PIN → protocolos → Registos → Saúde → sessão expirada → PIN |
 | `ValidacaoProtocolosTest` | catálogo editável (criar, renomear, desativar, apagar só sem utentes) e validação (só enfermagem, editar tira a validação, tablet esconde texto e aviso, admin, seed de demo) |
+| `ProtocoloAlteradoTest` | só se valida o texto lido (editado depois ou ao mesmo tempo); «Repor dados de demonstração» não valida nem tira a validação a textos editados |
 | `RefeicaoServiceTest` | janela da refeição (06:00, 11:00, 15:00, 23:45, fronteiras), uma por tipo e dia, substituir, «come pouco há 3 refeições» |
 | `PesoServiceTest` | validação, sessão, variação, alerta (> 5 % em 30 dias, fronteiras), gráfico SVG válido e sem recursos externos |
 | `RefeicaoPesoMvcTest` | rotas, confirmação de substituição, exigência de sessão por tipo, Hoje e filtro por tipo no admin |
 | `RefeicaoPesoUiTest` | **grelha 3×2 visível sem scroll nas 15 fichas, botões ≥ 2 cm, contagem de toques por fluxo (refeição 2, trocar 3, substituir 3, peso 2)**, teclado do peso, alertas, desfazer |
 | `TomasEmFaltaTest` | toma depois da meia-noite conta para a véspera e não ocupa a da noite seguinte; tomas sem registo visíveis nos dias seguintes, com mudanças de plano, anulações e utente desativado; avisos no admin e no tablet |
+| `TomasAntigasDeMadrugadaTest` | V17 aplicada a uma base na V16 com dados: noites seguidas, véspera já ocupada, casos ambíguos, hora de verão, hora configurada |
 | `TomaNaoDadaTest` | recusou / não dada com motivo: sem atraso nem falta, dar depois e desfazer, nunca aparece como dada (Hoje, histórico, ficha de emergência), notas só com PIN, tratar faltas no admin, restrições da BD |
 | `MudancaDePlanoTest` | trocar o medicamento, a dose ou o horário com tomas já registadas; ecrã aberto antes das 05:00 ou antes de a enfermagem mudar o plano; avisos de alergia no admin |
 | `NotaSessaoMvcTest` | notas só com PIN, autor de cada versão, rascunho recuperado se a sessão acabar a meio |
@@ -422,7 +432,7 @@ nessa altura; depois funciona offline. Para correr só os testes sem interface: 
 | `VigilanciaMvcTest` | aviso sem PIN, «Fazer» pede PIN e volta ao painel, perguntas sem nada preenchido, resposta incompleta não grava, bloco de alerta, selo na grelha, histórico e filtro no admin |
 | `VigilanciaUiTest` | **Fazer → 3 respostas → Guardar = 5 toques**, Guardar só com as 3, botões ≥ 2 cm, alerta, selo laranja com ícone, queda anulada tira o aviso |
 
-Total: **570 testes** (mais 7, `CapturasEsteticasTest`, que só correm com `-Dcapturas=true`). Os de interface demoram
+Total: **596 testes** (mais 7, `CapturasEsteticasTest`, que só correm com `-Dcapturas=true`). Os de interface demoram
 cerca de 3 minutos porque esperam temporizadores reais de 10 s e 60 s.
 O `axe.min.js` está em `src/test/resources/axe/` e só é usado nos testes (a aplicação não tem dependências externas).
 
@@ -438,7 +448,7 @@ src/main/java/pt/lar/
   repositories/  Spring Data JPA
   services/      Regras, RegistoService, GrelhaService, FichaService, PlanoService, …
 src/main/resources/
-  db/migration/  V1__schema.sql, V2__fotos_e_historico_de_notas.sql, V3__perfil_de_atencao.sql, V4__funcionarios_e_acesso_por_pin.sql, V5__definicoes.sql, V6__banho_nunca_exige_sessao.sql, V7__condicoes_e_saude.sql, V8__catalogo_editavel_e_validacao_de_protocolos.sql, V9__refeicoes_e_peso.sql, V10__substituicao_de_refeicao.sql, V11__vigilancia_pos_queda.sql, V12__hidratacao.sql, V13__ficha_de_emergencia.sql, V14__notas_com_autor_e_inatividade.sql, V15__toma_recusada_ou_nao_dada.sql, V16__alerta_de_vigilancia_por_confirmar_e_linha_substituida.sql (Flyway)
+  db/migration/  V1__schema.sql, V2__fotos_e_historico_de_notas.sql, V3__perfil_de_atencao.sql, V4__funcionarios_e_acesso_por_pin.sql, V5__definicoes.sql, V6__banho_nunca_exige_sessao.sql, V7__condicoes_e_saude.sql, V8__catalogo_editavel_e_validacao_de_protocolos.sql, V9__refeicoes_e_peso.sql, V10__substituicao_de_refeicao.sql, V11__vigilancia_pos_queda.sql, V12__hidratacao.sql, V13__ficha_de_emergencia.sql, V14__notas_com_autor_e_inatividade.sql, V15__toma_recusada_ou_nao_dada.sql, V16__alerta_de_vigilancia_por_confirmar_e_linha_substituida.sql, V17__tomas_antigas_de_madrugada_na_vespera.sql (Flyway)
   fontes-pdf/    Liberation Sans (OFL), embebida na ficha de emergência
   templates/     tablet/*, admin/*  (Thymeleaf)
   static/        css/, fonts/ (Atkinson Hyperlegible), js/htmx.min.js (local), manifest.json, icons/

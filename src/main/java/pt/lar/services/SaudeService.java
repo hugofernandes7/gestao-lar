@@ -108,13 +108,23 @@ public class SaudeService {
         return catalogo.findAllByAtivaTrueOrderByOrdemAsc();
     }
 
-    /** Só a enfermagem valida um protocolo; a validação cai com qualquer edição posterior. */
+    /**
+     * Só a enfermagem valida um protocolo, e só o texto que leu: {@code lido} é a impressão do texto que estava na
+     * página. A validação cai com qualquer edição posterior.
+     */
     @Transactional
-    public void validar(String codigo, UtilizadorGestao por) {
+    public void validar(String codigo, String lido, UtilizadorGestao por) {
         if (por == null || por.getPerfil() != pt.lar.models.Perfil.ENFERMEIRO) {
             throw new SaudeInvalidaException("Só a enfermagem pode validar um protocolo.");
         }
-        protocolo(codigo).validar(clock.instant(), por);
+        CondicaoProtocolo c = paraAlterar(codigo);
+        if (!c.impressao().equals(lido)) {
+            throw new SaudeInvalidaException("Não foi validado: o texto deste protocolo mudou depois de abrir a página"
+                    + " (última alteração em " + fmt.dataHora(c.getAtualizadoEm())
+                    + (c.getAtualizadoPor() != null ? " por " + c.getAtualizadoPor().getNome() : "")
+                    + "). Leia o texto atual, em baixo, antes de validar.");
+        }
+        c.validar(clock.instant(), por);
     }
 
     @Transactional
@@ -133,7 +143,7 @@ public class SaudeService {
     /** Desativar não apaga nada: o que já está atribuído a utentes mantém-se, mas deixa de se poder atribuir. */
     @Transactional
     public void definirCondicaoAtiva(String codigo, boolean ativa, UtilizadorGestao por) {
-        protocolo(codigo).definirAtiva(ativa, clock.instant(), por);
+        paraAlterar(codigo).definirAtiva(ativa, clock.instant(), por);
     }
 
     /** Só se apaga uma condição que nunca foi atribuída a nenhum utente. */
@@ -166,9 +176,13 @@ public class SaudeService {
         return catalogo.findById(codigo).orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
     }
 
+    private CondicaoProtocolo paraAlterar(String codigo) {
+        return catalogo.bloquear(codigo).orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
+    }
+
     @Transactional
     public void editarProtocolo(String codigo, String nome, String protocolo, String aviso, UtilizadorGestao por) {
-        CondicaoProtocolo c = protocolo(codigo);
+        CondicaoProtocolo c = paraAlterar(codigo);
         String n = nome == null ? "" : nome.strip();
         String p = protocolo == null ? "" : protocolo.strip();
         String a = vazioParaNulo(aviso);

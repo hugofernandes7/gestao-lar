@@ -1,6 +1,7 @@
 package pt.lar.repositories;
 
 import java.util.List;
+import java.util.Optional;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
 import pt.lar.models.UtentePerfilAuditoria;
@@ -13,4 +14,8 @@ public interface UtentePerfilAuditoriaRepository extends JpaRepository<UtentePer
             order by a.alteradoEm asc, a.id asc
             """)
     List<UtentePerfilAuditoria> doUtente(Long utenteId);
+
+    Optional<UtentePerfilAuditoria> findFirstByUtenteIdOrderByIdDesc(Long utenteId);
+
+    Optional<UtentePerfilAuditoria> findByIdAndUtenteId(Long id, Long utenteId);
 }

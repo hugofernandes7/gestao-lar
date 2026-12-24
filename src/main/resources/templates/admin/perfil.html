@@ -13,7 +13,20 @@
         <div th:each="e : ${#fields.errors('${form.*}')}" th:text="${e}"></div>
     </div>
 
+    <div class="alerta alerta-erro" th:if="${mudou != null}" role="alert">
+        <strong>Ainda não foi guardado.</strong> Este perfil foi mudado depois de o abrir, por
+        <span th:each="v, i : ${mudou.entretanto()}" th:text="${v.quem() + ', em ' + @fmt.dataHora(v.quando())} + (${i.last} ? '.' : '; ')">Enfermeira Ana, em 03/11/2026 10:30.</span>
+        <div th:unless="${mudou.aceites().isEmpty()}">Já está no formulário, em baixo:
+            <ul><li th:each="a : ${mudou.aceites()}" th:text="${a}">Alergias: — → «Penicilina»</li></ul>
+        </div>
+        <div th:unless="${mudou.porDecidir().isEmpty()}">Campo mudado pelos dois, confirme qual fica:
+            <ul><li th:each="a : ${mudou.porDecidir()}" th:text="${a}">Textura: …</li></ul>
+        </div>
+        Reveja o formulário e guarde outra vez.
+    </div>
+
     <form class="formulario" method="post" th:action="@{/admin/utentes/{id}/perfil(id=${utente.id})}">
+        <input type="hidden" name="versao" th:value="${form.versao}">
 
         <fieldset>
             <legend>Atenção <span class="suave pequeno">(aparece sempre no topo da ficha, sem PIN)</span></legend>

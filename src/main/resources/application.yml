@@ -17,6 +17,9 @@ spring:
       hibernate.jdbc.time_zone: UTC
   flyway:
     enabled: true
+    placeholders:                # usados pela V17
+      fuso: ${lar.fuso}
+      inicioDia: ${lar.medicacao.inicio-dia}
   web:
     locale: pt_PT
     resources:

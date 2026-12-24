@@ -42,7 +42,7 @@ public abstract class BaseIntegracaoTest {
     protected static final ZoneId LISBOA = ZoneId.of("Europe/Lisbon");
 
     @ServiceConnection
-    static final PostgreSQLContainer<?> POSTGRES = new PostgreSQLContainer<>("postgres:16-alpine");
+    protected static final PostgreSQLContainer<?> POSTGRES = new PostgreSQLContainer<>("postgres:16-alpine");
 
     static {
         POSTGRES.start();

@@ -47,7 +47,7 @@
 
     <section class="demo" th:if="${demo}">
         <h2>Demonstração</h2>
-        <p class="suave">Apaga os registos e volta a gerar os 15 utentes e o histórico dos últimos 7 dias, relativos a agora.</p>
+        <p class="suave">Apaga os registos e volta a gerar os 15 utentes e o histórico dos últimos 7 dias, relativos a agora. Os protocolos cujo texto alterou ficam como estão.</p>
         <form th:action="@{/admin/demo/repor}" method="post"
               onsubmit="return confirm('Isto apaga todos os dados atuais e gera dados de demonstração novos. Continuar?');">
             <button type="submit" class="botao botao-perigo">Repor dados de demonstração</button>

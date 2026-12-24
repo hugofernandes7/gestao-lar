@@ -20,6 +20,7 @@ import pt.lar.repositories.UtilizadorGestaoRepository;
 import pt.lar.services.Formatos;
 import pt.lar.services.PerfilService;
 import pt.lar.services.PerfilService.Dados;
+import pt.lar.services.PerfilService.PerfilMudouException;
 import pt.lar.services.UtenteAdminService;
 
 /** Perfil de atenção e "Sobre mim" de um utente: edição só aqui, com "revisto em / por" e auditoria. */
@@ -52,9 +53,12 @@ public class AdminPerfilController {
         private String tratamento;
         @Size(max = 2000, message = "Gostos e temas de conversa: texto demasiado longo (máximo 2000 caracteres).")
         private String gostos;
+        /** A versão do perfil que estava no ecrã. Sem ela (página antiga), conta como se não houvesse perfil. */
+        private long versao;
 
-        static PerfilForm de(Dados d) {
+        static PerfilForm de(Dados d, long versao) {
             PerfilForm f = new PerfilForm();
+            f.versao = versao;
             f.alergias = d.alergias();
             f.mobilidade = d.mobilidade();
             f.transferencia = d.transferencia();
@@ -79,6 +83,8 @@ public class AdminPerfilController {
                     ouveMalDir, usaOculos, proteseAuditiva, proteseDentaria, desorientado, avisos, tratamento, gostos);
         }
 
+        public long getVersao() { return versao; }
+        public void setVersao(long v) { this.versao = v; }
         public String getAlergias() { return alergias; }
         public void setAlergias(String v) { this.alergias = v; }
         public Mobilidade getMobilidade() { return mobilidade; }
@@ -128,7 +134,8 @@ public class AdminPerfilController {
 
     @GetMapping("/admin/utentes/{id}/perfil")
     String ver(@PathVariable Long id, Model model) {
-        model.addAttribute("form", PerfilForm.de(perfis.dadosOuPadrao(id)));
+        PerfilService.Aberto p = perfis.abrir(id);
+        model.addAttribute("form", PerfilForm.de(p.dados(), p.versao()));
         return pagina(id, model);
     }
 
@@ -137,7 +144,15 @@ public class AdminPerfilController {
                    Model model, Principal quem, RedirectAttributes ra) {
         if (erros.hasErrors()) return pagina(id, model);
         UtilizadorGestao autor = utilizadores.findByUsername(quem.getName()).orElse(null);
-        perfis.guardar(id, form.dados(), autor);
+        try {
+            perfis.guardar(id, form.dados(), autor, form.getVersao());
+        } catch (PerfilMudouException e) {
+            // nada foi gravado: o formulário volta com as alterações de ambos, para rever e guardar
+            model.asMap().remove(BindingResult.MODEL_KEY_PREFIX + "form");
+            model.addAttribute("form", PerfilForm.de(e.juntos(), e.versao()));
+            model.addAttribute("mudou", e);
+            return pagina(id, model);
+        }
         ra.addFlashAttribute("sucesso", "Perfil guardado e marcado como revisto.");
         return "redirect:/admin/utentes/" + id + "/perfil";
     }

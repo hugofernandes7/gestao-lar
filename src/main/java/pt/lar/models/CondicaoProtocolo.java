@@ -1,7 +1,11 @@
 package pt.lar.models;
 
 import jakarta.persistence.*;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.time.Instant;
+import java.util.HexFormat;
 
 /**
  * Condição do catálogo, com o protocolo "O que fazer" (um passo por linha) e o aviso de atuação, que é a única parte
@@ -66,6 +70,20 @@ public class CondicaoProtocolo {
         this.ativa = ativa;
         this.atualizadoEm = quando;
         this.atualizadoPor = por;
+    }
+
+    /**
+     * Impressão digital do texto (nome, protocolo e aviso). Vai na página e volta com o pedido de validação: só se
+     * valida o texto que se leu.
+     */
+    public String impressao() {
+        String texto = nome + '\u0001' + protocolo + '\u0001' + (aviso == null ? "" : aviso);
+        try {
+            byte[] h = MessageDigest.getInstance("SHA-256").digest(texto.getBytes(StandardCharsets.UTF_8));
+            return HexFormat.of().formatHex(h, 0, 8);
+        } catch (NoSuchAlgorithmException e) {
+            throw new IllegalStateException(e);
+        }
     }
 
     public String getCodigo() { return codigo; }

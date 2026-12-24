@@ -64,9 +64,10 @@ public class AdminSaudeController {
     }
 
     @PostMapping("/admin/protocolos/{codigo}/validar")
-    String validar(@PathVariable String codigo, Principal quem, RedirectAttributes ra) {
+    String validar(@PathVariable String codigo, @RequestParam(defaultValue = "") String lido, Principal quem,
+                   RedirectAttributes ra) {
         try {
-            saude.validar(codigo, autor(quem));
+            saude.validar(codigo, lido, autor(quem));
             ra.addFlashAttribute("sucesso", "Protocolo validado.");
         } catch (SaudeInvalidaException e) {
             ra.addFlashAttribute("erro", e.getMessage());

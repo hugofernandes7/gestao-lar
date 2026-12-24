@@ -339,9 +339,27 @@ public class DemoDataService {
         }
     }
 
-    /** Textos [DEMO]: a maioria fica por validar; 3 (usados na demonstração) validados pela enfermeira de demo. */
+    /** Impressão ({@code CondicaoProtocolo.impressao}) dos textos [DEMO] tal como as migrações V7 e V8 os criam. */
+    private static final java.util.Map<String, String> TEXTOS_DE_ORIGEM = java.util.Map.ofEntries(
+            java.util.Map.entry("DIABETES_INSULINA", "552f7d2f43b8fe6f"),
+            java.util.Map.entry("DIABETES_ORAL", "3cf623d65fd51b2a"),
+            java.util.Map.entry("ANTICOAGULADO", "352f46aad441a83e"),
+            java.util.Map.entry("AVC_SEQUELAS", "a0db35c6bcfd52ce"),
+            java.util.Map.entry("ENFARTE", "3d175f5a0c55df48"),
+            java.util.Map.entry("INSUF_CARDIACA", "173a1745b64e6e5e"),
+            java.util.Map.entry("EPILEPSIA", "fa204933dd846325"),
+            java.util.Map.entry("DEMENCIA", "a21795846dfd01d8"),
+            java.util.Map.entry("DPOC_OXIGENIO", "72cb0ee45c750ace"),
+            java.util.Map.entry("PACEMAKER", "55a6003e2f9dfeea"),
+            java.util.Map.entry("OUTRA", "c97a3fec322201cd"));
+
+    /**
+     * Textos [DEMO]: a maioria fica por validar; 3 (usados na demonstração) validados pela enfermeira de demo. Um texto
+     * já editado, ou uma condição criada no lar, fica como está: nem se valida por ninguém, nem perde a validação que tem.
+     */
     private void validarProtocolosDeDemonstracao(UtilizadorGestao autor, Instant agora) {
         for (var c : catalogoCondicoes.findAll()) {
+            if (!c.impressao().equals(TEXTOS_DE_ORIGEM.get(c.getCodigo()))) continue;
             if (java.util.Set.of("ANTICOAGULADO", "DIABETES_INSULINA", "DEMENCIA").contains(c.getCodigo())) c.validar(agora, autor);
             else c.limparValidacao();
         }
