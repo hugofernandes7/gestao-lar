@@ -42,6 +42,7 @@
                     <form class="falta-form" th:action="@{/admin/historico/faltas}" method="post">
                         <input type="hidden" name="utenteId" th:value="${x.utenteId()}">
                         <input type="hidden" name="planoId" th:value="${x.planoId()}">
+                        <input type="hidden" name="horario" th:value="${x.horario().name()}">
                         <input type="hidden" name="dia" th:value="${dia}">
                         <input type="hidden" name="utente" th:value="${utenteSel}" th:if="${utenteSel != null}">
                         <input type="hidden" name="tipo" th:value="${tipoSel}" th:if="${tipoSel != null}">

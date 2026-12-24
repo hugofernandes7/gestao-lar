@@ -103,4 +103,20 @@ class NotaSessaoMvcTest extends BaseIntegracaoTest {
         mvc.perform(post(nota).param("nota", "sem pin").header("HX-Request", "true")).andExpect(status().isOk());
         assertThat(guardada()).isEqualTo("sem pin");
     }
+
+    @Test
+    void oRascunhoSoVoltaAQuemOEscreveu() throws Exception {
+        MockHttpSession s = new MockHttpSession();
+        entrar(s, 1, "1111");
+        relogio.avancar(Duration.ofMinutes(3));
+        mvc.perform(post(nota).session(s).param("nota", "texto da Ana").header("HX-Request", "true"));
+
+        entrar(s, 2, "2222");
+        assertThat(abrir(s)).contains("original").doesNotContain("texto da Ana");
+        mvc.perform(post(nota).session(s).param("nota", "texto da Beatriz").header("HX-Request", "true")).andExpect(status().isOk());
+
+        entrar(s, 1, "1111");
+        assertThat(abrir(s)).as("não se perde, mas também não substitui a nota da outra")
+                .contains("Entretanto outra pessoa mudou esta nota", "«<span>texto da Ana</span>»").containsPattern("(?s)<textarea[^>]*>texto da Beatriz<");
+    }
 }

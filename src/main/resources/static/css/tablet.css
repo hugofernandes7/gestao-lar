@@ -377,6 +377,8 @@ button.btn-feito { cursor: pointer; }
 
 .painel-vigilancia h2 small { font-size: 1.05rem; font-weight: 400; color: var(--cinza); margin-left: .4rem; }
 .pergunta { margin-bottom: .7rem; }
+.com-rascunho .pergunta { margin-bottom: 0; }          /* com o aviso, Guardar tem de continuar à vista */
+.com-rascunho .rascunho { margin: 0; padding: .3rem .8rem; }
 .pergunta-texto { font-size: 1.25rem; font-weight: 700; margin: 0 0 .35rem; }
 .pergunta-opcoes { display: flex; gap: .6rem; }
 .pergunta-opcoes .btn-resp { flex: 1 1 0; min-height: 4.75rem; font-size: 1.25rem; background: #fff; color: var(--azul); border: 3px solid var(--azul); box-shadow: none; }

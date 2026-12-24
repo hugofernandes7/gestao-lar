@@ -14,9 +14,11 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import pt.lar.models.Horario;
+import pt.lar.models.MedicacaoPlano;
 import pt.lar.models.MedicacaoPlanoAuditoria;
 import pt.lar.models.Utente;
 import pt.lar.models.UtenteInatividade;
@@ -33,6 +35,8 @@ import pt.lar.repositories.UtenteInatividadeRepository;
 public class TomasEmFaltaService {
 
     public record Falta(Long planoId, Long utenteId, String utente, String quarto, Horario horario, String hora, String descricao) {}
+
+    private record Prevista(Horario horario, Instant instante, JsonNode versao) {}
 
     private final MedicacaoPlanoAuditoriaRepository auditoria;
     private final RegistoRepository registos;
@@ -72,14 +76,11 @@ public class TomasEmFaltaService {
     /** {@code utenteId} null = todos. No dia que está a decorrer só entram as que já estão em atraso. */
     public List<Falta> doDia(LocalDate dia, Long utenteId) {
         Instant agora = clock.instant();
-        Map<Horario, Instant> passadas = new LinkedHashMap<>();
-        for (Horario h : Horario.values()) {
-            if (regras.passouDaHora(h, dia, agora)) passadas.put(h, regras.instanteDaToma(h, dia));
-        }
-        if (passadas.isEmpty()) return List.of();
+        List<Horario> porHora = Stream.of(Horario.values()).sorted(Comparator.comparing(h -> regras.instanteDaToma(h, dia))).toList();
+        if (!regras.passouDaHora(porHora.get(0), dia, agora)) return List.of();
 
         Set<Long> dadas = new HashSet<>(registos.planosComTomaNoDia(dia));
-        Instant ultima = passadas.values().stream().max(Comparator.naturalOrder()).orElseThrow();
+        Instant ultima = regras.instanteDaToma(porHora.get(porHora.size() - 1), dia);
         Map<Long, List<MedicacaoPlanoAuditoria>> porPlano = (utenteId == null
                 ? auditoria.versoesAntesDe(ultima) : auditoria.versoesDoUtenteAntesDe(utenteId, ultima)).stream()
                 .collect(Collectors.groupingBy(a -> a.getPlano().getId(), LinkedHashMap::new, Collectors.toList()));
@@ -90,15 +91,23 @@ public class TomasEmFaltaService {
         porPlano.forEach((planoId, versoes) -> {
             if (dadas.contains(planoId)) return;
             Utente u = versoes.get(0).getPlano().getUtente();
-            passadas.forEach((horario, instante) -> {
-                if (inativos.getOrDefault(u.getId(), List.of()).stream().anyMatch(i -> i.inclui(instante))) return;
+            // O que estava prescrito a cada hora. Se a hora do mesmo medicamento mudou nesse dia, a toma passou para a hora
+            // nova: só essa conta (e, se ainda não chegou, não falta nada). Por nome, para não esconder a de outro medicamento.
+            Map<String, Prevista> previstas = new LinkedHashMap<>();
+            for (Horario horario : porHora) {
+                Instant instante = regras.instanteDaToma(horario, dia);
                 MedicacaoPlanoAuditoria emVigor = null;          // versões por ordem cronológica: fica a última
                 for (MedicacaoPlanoAuditoria v : versoes) if (v.getAlteradoEm().isBefore(instante)) emVigor = v;
-                if (emVigor == null) return;
+                if (emVigor == null) continue;
                 JsonNode n = ler(emVigor);
-                if (!n.path("ativo").asBoolean(true) || !horario.name().equals(n.path("horario").asText())) return;
-                faltas.add(new Falta(planoId, u.getId(), u.getNome(), u.getQuarto(), horario, fmt.hora(instante),
-                        n.path("medicamento").asText() + " " + n.path("dose").asText()));
+                if (!n.path("ativo").asBoolean(true) || !horario.name().equals(n.path("horario").asText())) continue;
+                previstas.put(MedicacaoPlano.chave(n.path("medicamento").asText()), new Prevista(horario, instante, n));
+            }
+            previstas.values().forEach(p -> {
+                if (!regras.passouDaHora(p.horario(), dia, agora)) return;
+                if (inativos.getOrDefault(u.getId(), List.of()).stream().anyMatch(i -> i.inclui(p.instante()))) return;
+                faltas.add(new Falta(planoId, u.getId(), u.getNome(), u.getQuarto(), p.horario(), fmt.hora(p.instante()),
+                        p.versao().path("medicamento").asText() + " " + p.versao().path("dose").asText()));
             });
         });
         faltas.sort(Comparator.comparing(Falta::horario).thenComparing(Falta::utente).thenComparing(Falta::descricao));

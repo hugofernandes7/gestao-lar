@@ -23,6 +23,7 @@ public class SessaoService {
 
     private static final String ID = "lar.funcionaria.id";
     private static final String ULTIMA = "lar.funcionaria.ultima";
+    private static final String ULTIMA_ID = "lar.funcionaria.ultima-id";
 
     private final FuncionarioRepository funcionarios;
     private final DefinicoesService definicoes;
@@ -39,7 +40,13 @@ public class SessaoService {
         HttpSession http = pedido.getSession(true);
         pedido.changeSessionId();
         http.setAttribute(ID, f.getId());
+        http.setAttribute(ULTIMA_ID, f.getId());
         http.setAttribute(ULTIMA, clock.instant());
+    }
+
+    /** Quem entrou por último neste tablet, mesmo que a sessão já tenha acabado: é de quem são os rascunhos. */
+    public static Long ultimaFuncionaria(HttpSession http) {
+        return (Long) http.getAttribute(ULTIMA_ID);
     }
 
     public void terminar(HttpServletRequest pedido) {

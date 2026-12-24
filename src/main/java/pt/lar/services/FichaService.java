@@ -29,6 +29,7 @@ import pt.lar.models.Utente;
 import pt.lar.models.UtentePerfil;
 import pt.lar.repositories.MedicacaoPlanoRepository;
 import pt.lar.repositories.RegistoRepository;
+import pt.lar.repositories.UtenteInatividadeRepository;
 import pt.lar.repositories.UtenteRepository;
 import pt.lar.services.Formatos;
 import pt.lar.services.Regras;
@@ -66,7 +67,8 @@ public class FichaService {
 
     /**
      * {@code naoTomou}: "Recusou (não quis)" quando a toma foi registada como não dada; null nos outros casos.
-     * {@code mudanca}: o que já foi dado hoje antes de a linha mudar (outra dose, ou o medicamento que esta substituiu).
+     * {@code mudanca}: aviso sobre esta toma: o que já foi dado hoje antes de a linha mudar (outra dose, ou o medicamento
+     * que esta substituiu), ou que o utente estava fora do lar a essa hora.
      * {@code visto}: ver {@link Regras#visto}.
      */
     public record LinhaToma(MedicacaoPlano plano, boolean dada, String horaDada, boolean atraso, String naoTomou,
@@ -149,6 +151,9 @@ public class FichaService {
     }
 
     private static final String ALERGIA_POR_CONFIRMAR = "nas observações da medicação: confirmar com a enfermagem";
+    /** Registos que, de madrugada, ainda são da véspera. */
+    private static final java.util.Set<TipoRegisto> DIA_DE_MEDICACAO =
+            java.util.EnumSet.of(TipoRegisto.TOMA, TipoRegisto.REFEICAO, TipoRegisto.HIDRATACAO);
     private static final DateTimeFormatter DIA = DateTimeFormatter.ofPattern("dd/MM");
 
     private final UtenteRepository utentes;
@@ -165,12 +170,14 @@ public class FichaService {
     private final VigilanciaService vigilanciaService;
     private final HidratacaoService hidratacaoService;
     private final TomasEmFaltaService tomasEmFalta;
+    private final UtenteInatividadeRepository inatividades;
 
     public FichaService(UtenteRepository utentes, RegistoRepository registos, MedicacaoPlanoRepository planos,
                         Regras regras, Formatos fmt, Clock clock, pt.lar.config.LarProperties props,
                         PerfilService perfis, SaudeService saudeService, RefeicaoService refeicoes, PesoService pesos,
                         VigilanciaService vigilanciaService, HidratacaoService hidratacaoService,
-                        TomasEmFaltaService tomasEmFalta) {
+                        TomasEmFaltaService tomasEmFalta, UtenteInatividadeRepository inatividades) {
+        this.inatividades = inatividades;
         this.tomasEmFalta = tomasEmFalta;
         this.hidratacaoService = hidratacaoService;
         this.vigilanciaService = vigilanciaService;
@@ -232,19 +239,19 @@ public class FichaService {
                 .map(r -> new Aviso(textoAviso(r)))
                 .toList();
 
-        // As tomas têm o seu próprio dia (até às 05:00 ainda é a véspera). A secção «Hoje» é do dia civil: junta uma toma
-        // da véspera dada já depois da meia-noite, e deixa de fora as da véspera dadas ontem.
+        // Tomas, refeições e hidratação têm o seu próprio dia (até às 05:00 ainda é a véspera). A secção «Hoje» é do dia
+        // civil: junta as da véspera registadas já depois da meia-noite, e deixa de fora as registadas ontem.
         LocalDate hojeCivil = regras.diaDe(agora);
         LocalDate diaMedicacao = regras.diaDaMedicacao(agora);
-        List<Registo> tomasDaVespera = registos.findByUtenteIdAndDiaAndAnuladoFalseOrderByDataHoraAsc(utenteId, hojeCivil.minusDays(1))
-                .stream().filter(r -> r.getTipo() == TipoRegisto.TOMA).toList();
+        List<Registo> daVespera = registos.findByUtenteIdAndDiaAndAnuladoFalseOrderByDataHoraAsc(utenteId, hojeCivil.minusDays(1))
+                .stream().filter(r -> DIA_DE_MEDICACAO.contains(r.getTipo())).toList();
         List<Registo> doDia = new ArrayList<>(registos.findByUtenteIdAndDiaAndAnuladoFalseOrderByDataHoraAsc(utenteId, hojeCivil));
-        List<Registo> tomas = diaMedicacao.equals(hojeCivil) ? List.copyOf(doDia) : tomasDaVespera;
-        tomasDaVespera.stream().filter(r -> regras.diaDe(r.getDataHora()).equals(hojeCivil)).forEach(doDia::add);
+        List<Registo> deTrabalho = diaMedicacao.equals(hojeCivil) ? List.copyOf(doDia) : daVespera;
+        daVespera.stream().filter(r -> regras.diaDe(r.getDataHora()).equals(hojeCivil)).forEach(doDia::add);
         doDia.sort(Comparator.comparing(Registo::getDataHora));
         Registo banho = doDia.stream().filter(r -> r.getTipo() == TipoRegisto.BANHO).findFirst().orElse(null);
         Map<Long, Registo> tomasRegistadas = new HashMap<>();
-        for (Registo r : tomas) {
+        for (Registo r : deTrabalho) {
             if (r.getTipo() == TipoRegisto.TOMA && r.getMedicacaoPlano() != null) {
                 tomasRegistadas.put(r.getMedicacaoPlano().getId(), r);
             }
@@ -255,9 +262,15 @@ public class FichaService {
         for (MedicacaoPlano p : plano) {
             Registo r = tomasRegistadas.get(p.getId());
             boolean dada = r != null && !r.isTomaNaoDada();
+            Instant prevista = regras.instanteDaToma(p.getHorario(), diaMedicacao);
+            boolean estavaFora = r == null && !prevista.isAfter(agora) && inatividades.utentesForaEm(prevista).contains(utenteId);
+            String mudanca = mudanca(p, r, tomasRegistadas);
+            if (mudanca == null && estavaFora) {
+                mudanca = "Estava fora do lar às " + fmt.hora(prevista) + ": confirmar com a enfermagem antes de dar";
+            }
             porHorario.computeIfAbsent(p.getHorario(), h -> new ArrayList<>()).add(new LinhaToma(
-                    p, dada, r == null ? null : fmt.hora(r.getDataHora()), regras.emAtraso(p, r != null, agora),
-                    r != null && !dada ? r.getMotivo().texto() : null, mudanca(p, r, tomasRegistadas),
+                    p, dada, r == null ? null : fmt.hora(r.getDataHora()), regras.emAtraso(p, r != null, agora) && !estavaFora,
+                    r != null && !dada ? r.getMotivo().texto() : null, mudanca,
                     regras.visto(p, diaMedicacao)));
         }
         List<GrupoToma> grupos = porHorario.entrySet().stream()
@@ -276,13 +289,13 @@ public class FichaService {
         // Refeição: o botão mostra «Almoço: Metade» se a refeição de agora já está registada; o painel abre na detetada
         Refeicao detetada = refeicoes.atual(agora);
         Map<Refeicao, Registo> refeicoesDeHoje = new EnumMap<>(Refeicao.class);
-        for (Registo r : doDia) if (r.getTipo() == TipoRegisto.REFEICAO && r.getRefeicao() != null) refeicoesDeHoje.put(r.getRefeicao(), r);
+        for (Registo r : deTrabalho) if (r.getTipo() == TipoRegisto.REFEICAO && r.getRefeicao() != null) refeicoesDeHoje.put(r.getRefeicao(), r);
         Registo daDetetada = refeicoesDeHoje.get(detetada);
         String textoRefeicao = daDetetada == null ? null : RefeicaoService.texto(daDetetada);
         // Hidratação: o botão mostra «Hidratação tarde: 2 (Razoável)» se o momento de agora já está registado
         MomentoHidratacao momentoAtual = hidratacaoService.atual(agora);
         Map<MomentoHidratacao, Registo> hidratacoesDeHoje = new EnumMap<>(MomentoHidratacao.class);
-        for (Registo r : doDia) if (r.getTipo() == TipoRegisto.HIDRATACAO && r.getMomento() != null) hidratacoesDeHoje.put(r.getMomento(), r);
+        for (Registo r : deTrabalho) if (r.getTipo() == TipoRegisto.HIDRATACAO && r.getMomento() != null) hidratacoesDeHoje.put(r.getMomento(), r);
         Registo daAtual = hidratacoesDeHoje.get(momentoAtual);
         String textoHidratacao = daAtual == null ? null : HidratacaoService.textoCurto(daAtual);
         PainelHidratacao painelHidratacao = null;
@@ -345,7 +358,7 @@ public class FichaService {
                 aba == Aba.SAUDE ? saudeService.cartoes(utenteId) : null, textoRefeicao, painelRefeicao,
                 aba == Aba.SAUDE ? pesos.resumo(utenteId).orElse(null) : null, proximaVigilancia,
                 textoHidratacao, painelHidratacao, diaMedicacao.equals(hojeCivil) ? null
-                        : "Até às " + props.medicacao().inicioDia() + " esta ainda é a medicação de ontem ("
+                        : "Até às " + props.medicacao().inicioDia() + " ainda conta para ontem ("
                                 + DIA.format(diaMedicacao) + ").",
                 painel == Painel.MEDICACAO ? faltasAnteriores(utenteId) : null,
                 vigilanciaService.alertaPorConfirmar(utenteId).orElse(null));

@@ -49,8 +49,8 @@ public interface RegistoRepository extends JpaRepository<Registo, Long> {
             """)
     List<Registo> historicoDoDiaDoUtente(LocalDate dia, Long utenteId);
 
-    /** As últimas refeições registadas (não anuladas) do utente, mais recentes primeiro. */
-    List<Registo> findTop3ByUtenteIdAndTipoAndAnuladoFalseOrderByDataHoraDesc(Long utenteId, TipoRegisto tipo);
+    /** Os registos ativos deste tipo dos dias mais recentes. */
+    List<Registo> findTop15ByUtenteIdAndTipoAndAnuladoFalseOrderByDiaDesc(Long utenteId, TipoRegisto tipo);
 
     Optional<Registo> findFirstByUtenteIdAndTipoAndRefeicaoAndDiaAndAnuladoFalse(Long utenteId, TipoRegisto tipo, pt.lar.models.Refeicao refeicao, LocalDate dia);
 

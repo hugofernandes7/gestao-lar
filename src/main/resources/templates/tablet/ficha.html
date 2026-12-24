@@ -362,43 +362,55 @@
 
                 <!-- Painel: Refeição. 2.º toque = quantidade; o chip troca de refeição; se já existe, pede confirmação. -->
                 <!--/* Painel: Vigilância pós-queda. As 3 respostas começam SEMPRE por responder; «Guardar» só se ativa com as 3.  */-->
-                <div class="painel painel-vigilancia" data-vigilancia th:if="${f.painel().name() == 'VIGILANCIA'}" th:with="v=${f.vigilancia()}">
+                <div class="painel painel-vigilancia" data-vigilancia th:classappend="${respostas != null} ? 'com-rascunho'" th:if="${f.painel().name() == 'VIGILANCIA'}" th:with="v=${f.vigilancia()}"
+                     th:data-rascunho="@{${base} + '/vigilancia/' + ${v.verificacaoId()} + '/rascunho'}">
                     <h2>Vigilância pós-queda <small th:text="${v.texto()}">Vigilância 1 de 4 — às 15:40</small></h2>
+                    <!--/* Exceção a «nada vem preenchido»: respostas dadas há menos de 10 min por esta mesma funcionária. */-->
+                    <p class="rascunho" role="status" th:if="${respostas != null}">Respostas dadas às <span th:text="${respostasHora}">15:42</span>, <strong>ainda não guardadas</strong>: confirme.</p>
 
                     <div class="pergunta" data-pergunta="consciente" role="group" aria-labelledby="p-consciente">
                         <p class="pergunta-texto" id="p-consciente">Está consciente e orientado?</p>
                         <div class="pergunta-opcoes">
-                            <button type="button" class="btn btn-resp" data-valor-resp="sim" aria-pressed="false">Sim</button>
-                            <button type="button" class="btn btn-resp" data-valor-resp="nao" aria-pressed="false">Não</button>
+                            <button type="button" class="btn btn-resp" data-valor-resp="sim" aria-pressed="false"
+                                    th:with="ja=${respostas != null and respostas.consciente() == 'sim'}" th:classappend="${ja} ? 'resp-ativa'" th:aria-pressed="${ja} ? 'true' : 'false'">Sim</button>
+                            <button type="button" class="btn btn-resp" data-valor-resp="nao" aria-pressed="false"
+                                    th:with="ja=${respostas != null and respostas.consciente() == 'nao'}" th:classappend="${ja} ? 'resp-ativa'" th:aria-pressed="${ja} ? 'true' : 'false'">Não</button>
                         </div>
                     </div>
                     <div class="pergunta" data-pergunta="dor" role="group" aria-labelledby="p-dor">
                         <p class="pergunta-texto" id="p-dor">Tem dor?</p>
                         <div class="pergunta-opcoes">
-                            <button type="button" class="btn btn-resp" data-valor-resp="SEM_DOR" aria-pressed="false">Sem dor</button>
-                            <button type="button" class="btn btn-resp" data-valor-resp="LIGEIRA" aria-pressed="false">Ligeira</button>
-                            <button type="button" class="btn btn-resp" data-valor-resp="MODERADA" aria-pressed="false">Moderada</button>
-                            <button type="button" class="btn btn-resp" data-valor-resp="FORTE" aria-pressed="false">Forte</button>
+                            <button type="button" class="btn btn-resp" data-valor-resp="SEM_DOR" aria-pressed="false"
+                                    th:with="ja=${respostas != null and respostas.dor() == 'SEM_DOR'}" th:classappend="${ja} ? 'resp-ativa'" th:aria-pressed="${ja} ? 'true' : 'false'">Sem dor</button>
+                            <button type="button" class="btn btn-resp" data-valor-resp="LIGEIRA" aria-pressed="false"
+                                    th:with="ja=${respostas != null and respostas.dor() == 'LIGEIRA'}" th:classappend="${ja} ? 'resp-ativa'" th:aria-pressed="${ja} ? 'true' : 'false'">Ligeira</button>
+                            <button type="button" class="btn btn-resp" data-valor-resp="MODERADA" aria-pressed="false"
+                                    th:with="ja=${respostas != null and respostas.dor() == 'MODERADA'}" th:classappend="${ja} ? 'resp-ativa'" th:aria-pressed="${ja} ? 'true' : 'false'">Moderada</button>
+                            <button type="button" class="btn btn-resp" data-valor-resp="FORTE" aria-pressed="false"
+                                    th:with="ja=${respostas != null and respostas.dor() == 'FORTE'}" th:classappend="${ja} ? 'resp-ativa'" th:aria-pressed="${ja} ? 'true' : 'false'">Forte</button>
                         </div>
                     </div>
                     <div class="pergunta" data-pergunta="move" role="group" aria-labelledby="p-move">
                         <p class="pergunta-texto" id="p-move">Move-se como habitual?</p>
                         <div class="pergunta-opcoes">
-                            <button type="button" class="btn btn-resp" data-valor-resp="SIM" aria-pressed="false">Sim</button>
-                            <button type="button" class="btn btn-resp" data-valor-resp="DIFICULDADE" aria-pressed="false">Com dificuldade</button>
-                            <button type="button" class="btn btn-resp" data-valor-resp="NAO_SE_MOVE" aria-pressed="false">Não se move</button>
+                            <button type="button" class="btn btn-resp" data-valor-resp="SIM" aria-pressed="false"
+                                    th:with="ja=${respostas != null and respostas.move() == 'SIM'}" th:classappend="${ja} ? 'resp-ativa'" th:aria-pressed="${ja} ? 'true' : 'false'">Sim</button>
+                            <button type="button" class="btn btn-resp" data-valor-resp="DIFICULDADE" aria-pressed="false"
+                                    th:with="ja=${respostas != null and respostas.move() == 'DIFICULDADE'}" th:classappend="${ja} ? 'resp-ativa'" th:aria-pressed="${ja} ? 'true' : 'false'">Com dificuldade</button>
+                            <button type="button" class="btn btn-resp" data-valor-resp="NAO_SE_MOVE" aria-pressed="false"
+                                    th:with="ja=${respostas != null and respostas.move() == 'NAO_SE_MOVE'}" th:classappend="${ja} ? 'resp-ativa'" th:aria-pressed="${ja} ? 'true' : 'false'">Não se move</button>
                         </div>
                     </div>
 
                     <!--/* Valores escolhidos (vazios até a funcionária responder: nada vem por defeito)  */-->
-                    <input type="hidden" name="consciente" value="" data-resp-valor>
-                    <input type="hidden" name="dor" value="" data-resp-valor>
-                    <input type="hidden" name="move" value="" data-resp-valor>
+                    <input type="hidden" name="consciente" value="" th:value="${respostas != null ? respostas.consciente() : ''}" data-resp-valor>
+                    <input type="hidden" name="dor" value="" th:value="${respostas != null ? respostas.dor() : ''}" data-resp-valor>
+                    <input type="hidden" name="move" value="" th:value="${respostas != null ? respostas.move() : ''}" data-resp-valor>
 
                     <div class="opcoes">
-                        <button type="button" class="btn btn-opcao" data-guardar disabled
+                        <button type="button" class="btn btn-opcao" data-guardar disabled th:disabled="${respostas == null or !respostas.completa()}"
                                 th:hx-post="@{${base} + '/vigilancia/' + ${v.verificacaoId()}}" hx-include="[data-resp-valor]">Guardar</button>
-                        <button type="button" class="btn btn-opcao btn-opcao-neutro" th:hx-get="@{${base}}">Cancelar</button>
+                        <button type="button" class="btn btn-opcao btn-opcao-neutro" th:hx-post="@{${base} + '/vigilancia/cancelar'}">Cancelar</button>
                     </div>
                 </div>
 
@@ -419,7 +431,7 @@
                     </th:block>
 
                     <th:block th:unless="${r.confirmar() != null}">
-                        <h2>Quanto comeu? <small th:text="${r.etiqueta()}">Almoço</small></h2>
+                        <h2>Quanto comeu? <small th:text="${r.etiqueta() + (f.avisoMadrugada() != null ? ' · ' + f.avisoMadrugada() : '')}">Almoço</small></h2>
 
                         <!-- Chip de cada refeição: a detetada pela hora vem marcada; trocar custa 1 toque (só aqui). -->
                         <div class="chips-refeicao" role="group" aria-label="Refeição">
@@ -465,7 +477,7 @@
                     </th:block>
 
                     <th:block th:unless="${h.confirmar() != null}">
-                        <h2>Quanto bebeu? <small th:text="${h.etiqueta()}">Tarde</small></h2>
+                        <h2>Quanto bebeu? <small th:text="${h.etiqueta() + (f.avisoMadrugada() != null ? ' · ' + f.avisoMadrugada() : '')}">Tarde</small></h2>
 
                         <!-- Chip de cada momento: o detetado pela hora vem marcado; trocar custa 1 toque (só aqui). -->
                         <div class="chips-refeicao chips-3" role="group" aria-label="Momento do dia">
@@ -498,6 +510,8 @@
                 <div class="painel painel-nota" th:if="${f.painel().name() == 'NOTA'}">
                     <h2>Nota (opcional)</h2>
                     <p class="rascunho" role="status" th:if="${rascunhoNota != null}">A sessão tinha terminado e a nota <strong>ainda não está guardada</strong>. Toque em Guardar.</p>
+                    <p class="rascunho" role="status" th:if="${rascunhoAparte != null}">Entretanto outra pessoa mudou esta nota. O seu texto <strong>não está guardado</strong>:
+                        «<span th:text="${rascunhoAparte}">texto</span>». Se ainda fizer falta, acrescente-o em baixo.</p>
                     <form th:hx-post="@{${base} + '/registos/' + ${f.registoNota()} + '/nota'}">
                         <textarea name="nota" rows="6" maxlength="500" autofocus data-foco
                                   aria-label="Nota" placeholder="Escreva aqui, se quiser…"

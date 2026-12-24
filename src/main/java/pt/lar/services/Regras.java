@@ -29,11 +29,15 @@ public class Regras {
         return instante.atZone(clock.getZone()).toLocalDate();
     }
 
-    /** Dia a que pertence uma toma dada neste instante: até {@code lar.medicacao.inicio-dia} ainda é a véspera. */
+    /** Dia a que pertence uma toma, refeição ou hidratação deste instante: até {@code lar.medicacao.inicio-dia} ainda é a véspera. */
     public LocalDate diaDaMedicacao(Instant instante) {
-        var local = instante.atZone(clock.getZone());
-        return local.toLocalTime().isBefore(props.medicacao().inicioDia())
-                ? local.toLocalDate().minusDays(1) : local.toLocalDate();
+        LocalDate dia = diaDe(instante);
+        return deMadrugada(instante) ? dia.minusDays(1) : dia;
+    }
+
+    /** Depois da meia-noite, mas ainda na noite da véspera. */
+    public boolean deMadrugada(Instant instante) {
+        return instante.atZone(clock.getZone()).toLocalTime().isBefore(props.medicacao().inicioDia());
     }
 
     /** Já passou a tolerância de atraso desta toma. */

@@ -37,8 +37,9 @@ public class HidratacaoService {
         this.regras = regras;
     }
 
-    /** O momento de um registo feito neste instante: o último que já começou nesse dia; antes do primeiro, a manhã. */
+    /** O momento de um registo feito neste instante: o último que já começou nesse dia; antes do primeiro, a manhã (de madrugada ainda é a noite da véspera). */
     public MomentoHidratacao atual(Instant instante) {
+        if (regras.deMadrugada(instante)) return MomentoHidratacao.NOITE;
         LocalTime t = instante.atZone(clock.getZone()).toLocalTime();
         Map<MomentoHidratacao, LocalTime> inicios = inicios();
         MomentoHidratacao escolhido = MomentoHidratacao.MANHA;
@@ -58,7 +59,7 @@ public class HidratacaoService {
     /** O registo ativo deste momento, hoje, se existir. */
     @Transactional(readOnly = true)
     public Optional<Registo> deHoje(Long utenteId, MomentoHidratacao momento) {
-        LocalDate dia = regras.diaDe(clock.instant());
+        LocalDate dia = regras.diaDaMedicacao(clock.instant());
         return registos.findFirstByUtenteIdAndTipoAndMomentoAndDiaAndAnuladoFalse(utenteId, TipoRegisto.HIDRATACAO, momento, dia);
     }
 

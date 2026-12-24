@@ -64,7 +64,9 @@ class RefeicaoServiceTest extends BaseIntegracaoTest {
         assertThat(em("18:30")).isEqualTo(Refeicao.JANTAR);
         assertThat(em("20:59")).isEqualTo(Refeicao.JANTAR);
         assertThat(em("21:00")).isEqualTo(Refeicao.CEIA);
-        assertThat(em("00:00")).isEqualTo(Refeicao.PEQUENO_ALMOCO);
+        assertThat(em("00:00")).isEqualTo(Refeicao.CEIA);                      // ainda é a noite da véspera
+        assertThat(em("04:59")).isEqualTo(Refeicao.CEIA);
+        assertThat(em("05:00")).isEqualTo(Refeicao.PEQUENO_ALMOCO);
     }
 
     // ---- Registar, unicidade, substituir ------------------------------------------------------------------
@@ -295,5 +297,36 @@ class RefeicaoServiceTest extends BaseIntegracaoTest {
         var ficha = fichaService.montar(maria.getId(), FichaService.Painel.NENHUM, null, null);
 
         assertThat(ficha.atencao().alertas()).containsExactly("Come pouco há 3 refeições");
+    }
+
+    @Test
+    void corrigirOPequenoAlmocoANoiteNaoFazDeleAUltimaRefeicao() {
+        String[] quantidades = {"TUDO", "POUCO", "POUCO", "RECUSOU"};
+        for (int i = 0; i < 4; i++) {
+            relogio.definir("2026-11-03T" + (i == 0 ? "08" : i == 1 ? "13" : i == 2 ? "16" : "19") + ":30:00");
+            registoService.refeicao(maria.getId(), Refeicao.values()[i], QuantidadeRefeicao.de(quantidades[i]).orElseThrow(), false, null);
+        }
+        assertThat(refeicoes.comePouco(maria.getId())).isTrue();
+        relogio.definir("2026-11-03T20:30:00");
+        registoService.refeicao(maria.getId(), Refeicao.PEQUENO_ALMOCO, QuantidadeRefeicao.METADE, true, null);
+        assertThat(refeicoes.comePouco(maria.getId())).as("almoço, lanche e jantar continuam a ser as últimas 3").isTrue();
+    }
+
+    @Test
+    void aCeiaRegistadaDepoisDaMeiaNoiteEDaVespera() {
+        relogio.definir("2026-11-04T00:20:00");
+        var f = fichaService.montar(maria.getId(), FichaService.Painel.REFEICAO, null, null);
+        assertThat(f.refeicao().escolhida()).isEqualTo(Refeicao.CEIA);
+        assertThat(f.avisoMadrugada()).contains("conta para ontem (03/11)");
+        var r = registoService.refeicao(maria.getId(), Refeicao.CEIA, QuantidadeRefeicao.TUDO, false, null);
+        assertThat(r.registo().getDia()).hasToString("2026-11-03");
+        f = fichaService.montar(maria.getId(), FichaService.Painel.NENHUM, null, null);
+        assertThat(f.textoRefeicao()).isEqualTo("Ceia: Tudo");
+        assertThat(f.hoje()).extracting(FichaService.LinhaHoje::texto).containsExactly("Ceia: Tudo");
+
+        relogio.definir("2026-11-04T21:30:00");                                  // a ceia desta noite está por registar
+        assertThat(fichaService.montar(maria.getId(), FichaService.Painel.NENHUM, null, null).textoRefeicao()).isNull();
+        assertThat(registoService.refeicao(maria.getId(), Refeicao.CEIA, QuantidadeRefeicao.METADE, false, null).estado())
+                .isEqualTo(RegistoService.EstadoRefeicao.NOVA);
     }
 }

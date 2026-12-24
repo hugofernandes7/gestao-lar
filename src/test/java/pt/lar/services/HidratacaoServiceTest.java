@@ -43,7 +43,8 @@ class HidratacaoServiceTest extends BaseIntegracaoTest {
     @Test
     void sao3MomentosEAsFronteirasSaoInclusivas() {
         assertThat(MomentoHidratacao.values()).hasSize(3);
-        assertThat(em("00:00")).isEqualTo(MomentoHidratacao.MANHA);
+        assertThat(em("00:00")).isEqualTo(MomentoHidratacao.NOITE);                // ainda é a noite da véspera
+        assertThat(em("05:00")).isEqualTo(MomentoHidratacao.MANHA);
         assertThat(em("06:59")).isEqualTo(MomentoHidratacao.MANHA);
         assertThat(em("11:59")).isEqualTo(MomentoHidratacao.MANHA);
         assertThat(em("12:00")).isEqualTo(MomentoHidratacao.TARDE);
@@ -174,5 +175,15 @@ class HidratacaoServiceTest extends BaseIntegracaoTest {
         var r = registoService.hidratacao(maria.getId(), MomentoHidratacao.MANHA, NivelHidratacao.BEM, false, ana);
 
         assertThat(r.registo().getRealizadoPor().getId()).isEqualTo(ana.getId());
+    }
+
+    @Test
+    void aAguaDadaDepoisDaMeiaNoiteEDaNoiteDaVespera() {
+        relogio.definir("2026-11-04T00:20:00");
+        var r = registoService.hidratacao(maria.getId(), MomentoHidratacao.NOITE, NivelHidratacao.values()[2], false, null);
+        assertThat(r.registo().getDia()).hasToString("2026-11-03");
+        assertThat(hidratacao.deHoje(maria.getId(), MomentoHidratacao.NOITE)).isPresent();
+        relogio.definir("2026-11-04T18:30:00");
+        assertThat(hidratacao.deHoje(maria.getId(), MomentoHidratacao.NOITE)).isEmpty();
     }
 }

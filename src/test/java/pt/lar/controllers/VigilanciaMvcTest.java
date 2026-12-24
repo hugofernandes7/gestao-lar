@@ -224,4 +224,77 @@ class VigilanciaMvcTest extends BaseIntegracaoTest {
 
         assertThat(corpo(get(ficha()))).doesNotContain("Vigilância");
     }
+
+    // ---- Respostas por guardar ---------------------------------------------------------------------------------
+
+    private String painel(MockHttpSession s) throws Exception {
+        return corpo(get(ficha()).param("painel", "vigilancia").session(s));
+    }
+
+    private void entrarOutraVez(MockHttpSession s, int numero, String pin) throws Exception {
+        mvc.perform(post("/tablet/acesso").param("numero", "" + numero).param("pin", pin).session(s)).andExpect(status().isOk());
+    }
+
+    @Test
+    void seASessaoAcabaAResponderAsRespostasVoltamDepoisDoPin() throws Exception {
+        MockHttpSession s = entrar();
+        assertThat(painel(s)).doesNotContain("ainda não guardadas");
+        relogio.avancar(java.time.Duration.ofSeconds(150));
+        mvc.perform(guardar("nao", "FORTE", "SIM").session(s))
+                .andExpect(header().string("HX-Redirect", "/tablet/acesso?utente=" + maria.getId() + "&painel=vigilancia"));
+        assertThat(vigilanciaVerificacoes.daQueda(quedaId).get(0).getFeitaEm()).as("sem PIN nada se grava").isNull();
+
+        entrarOutraVez(s, 1, "1111");
+        String html = painel(s);
+        assertThat(html).contains("ainda não guardadas").contains("Respostas dadas às <span>10:32</span>")
+                .containsPattern("name=\"consciente\" value=\"nao\"").containsPattern("name=\"dor\" value=\"FORTE\"")
+                .containsPattern("name=\"move\" value=\"SIM\"");
+        assertThat(html.split("aria-pressed=\"true\"", -1)).as("uma resposta marcada por pergunta").hasSize(4);
+        assertThat(html).doesNotContainPattern("data-guardar[^>]*disabled=");
+
+        corpo(guardar("nao", "FORTE", "SIM").session(s));
+        assertThat(vigilanciaVerificacoes.daQueda(quedaId).get(0).isAlerta()).isTrue();
+        assertThat(painel(s)).as("a verificação seguinte começa vazia").contains("Vigilância 2 de 4").doesNotContain("ainda não guardadas");
+    }
+
+    private void rascunho(MockHttpSession s, String consciente, String dor, String move) throws Exception {
+        mvc.perform(post(ficha() + "/vigilancia/" + primeira() + "/rascunho").session(s).param("consciente", consciente)
+                .param("dor", dor).param("move", move)).andExpect(status().isNoContent());
+    }
+
+    @Test
+    void cadaRespostaTocadaRenovaASessaoEFicaParaQuandoSeVoltaAoPainel() throws Exception {
+        MockHttpSession s = entrar();
+        relogio.avancar(java.time.Duration.ofSeconds(110));
+        rascunho(s, "sim", "", "");
+        relogio.avancar(java.time.Duration.ofSeconds(110));
+        rascunho(s, "sim", "LIGEIRA", "inventado");
+        String html = painel(s);                                                // 220 s depois do PIN, sem o voltar a pedir
+        assertThat(html).containsPattern("name=\"dor\" value=\"LIGEIRA\"").containsPattern("name=\"move\" value=\"\"")
+                .containsPattern("data-guardar[^>]*disabled=");
+        assertThat(vigilanciaVerificacoes.daQueda(quedaId).get(0).getFeitaEm()).isNull();
+    }
+
+    @Test
+    void asRespostasNaoPassamParaOutraFuncionariaNemDuramMaisDe10Minutos() throws Exception {
+        funcionaria(2, "Beatriz Costa", "2222");
+        MockHttpSession s = entrar();
+        rascunho(s, "sim", "FORTE", "SIM");
+        entrarOutraVez(s, 2, "2222");
+        assertThat(painel(s)).doesNotContain("ainda não guardadas").doesNotContain("aria-pressed=\"true\"");
+
+        entrarOutraVez(s, 1, "1111");
+        assertThat(painel(s)).contains("ainda não guardadas");
+        relogio.avancar(java.time.Duration.ofMinutes(10).plusSeconds(1));
+        entrarOutraVez(s, 1, "1111");
+        assertThat(painel(s)).as("já não dizem como o utente está agora").doesNotContain("ainda não guardadas");
+    }
+
+    @Test
+    void cancelarApagaAsRespostas() throws Exception {
+        MockHttpSession s = entrar();
+        rascunho(s, "sim", "FORTE", "SIM");
+        assertThat(corpo(post(ficha() + "/vigilancia/cancelar").session(s))).contains(">Fazer<");
+        assertThat(painel(s)).doesNotContain("ainda não guardadas");
+    }
 }

@@ -243,4 +243,30 @@ class VigilanciaUiTest extends BaseVisualTest {
         assertThat(pagina.locator(".aviso-vigilancia")).containsText("Vigilância 3 de 4 — às 18:30");
         assertThat(registos.findAll().stream().filter(r -> r.getTipo() == TipoRegisto.VIGILANCIA).count()).isGreaterThanOrEqualTo(6L);
     }
+
+    @Test
+    void asRespostasNaoSePerdemAoVoltarAGrelhaNemQuandoASessaoAcaba() {
+        abrirPainelComPin();
+        tocar(resp("consciente", "Sim"));
+        pagina.waitForResponse("**/rascunho", () -> tocar(resp("dor", "Forte")));
+        pagina.navigate(url("/tablet?auto=1"));                     // o ecrã voltou sozinho à grelha (60 s sem toques)
+        abrirFicha();
+        tocar(botao("Fazer"));
+        assertThat(pagina.locator(".painel-vigilancia .rascunho")).containsText("ainda não guardadas");
+        assertThat(pagina.locator(".resp-ativa")).hasText(new String[] {"Sim", "Forte"});
+        assertThat(guardar()).isDisabled();
+        pagina.waitForResponse("**/rascunho", () -> tocar(resp("move", "Sim")));
+
+        relogio.avancar(java.time.Duration.ofSeconds(150));         // a sessão de PIN acabou
+        tocar(guardar());
+        pagina.waitForURL("**/tablet/acesso**");
+        entrarComPin(1, "1111");
+        pagina.waitForSelector(".painel-vigilancia .rascunho");
+        assertThat(pagina.locator(".resp-ativa")).hasText(new String[] {"Sim", "Forte", "Sim"});
+        var g = guardar().boundingBox();
+        org.assertj.core.api.Assertions.assertThat(g.y + g.height).as("Guardar continua à vista, sem rolar").isLessThanOrEqualTo(800);
+        tocar(guardar());
+        assertThat(pagina.locator(".painel-alerta-vigilancia")).isVisible();
+        org.assertj.core.api.Assertions.assertThat(vigilanciaVerificacoes.daQueda(quedaId).get(0).isAlerta()).isTrue();
+    }
 }

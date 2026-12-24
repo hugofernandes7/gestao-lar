@@ -192,4 +192,65 @@ class TomasEmFaltaTest extends BaseIntegracaoTest {
         return mvc.perform(get(url).with(user("enfermeira").roles("ENFERMEIRO"))).andReturn().getResponse()
                 .getContentAsString(java.nio.charset.StandardCharsets.UTF_8);
     }
+
+    // ---- horário mudado no próprio dia, e utente fora do lar --------------------------------------------------
+
+    @Test
+    void mudarAHoraNoProprioDiaDeixaUmaSoFaltaNaHoraNova() {
+        MedicacaoPlano p = prescrever("Ramipril", Horario.MANHA);
+        relogio.definir("2026-11-03T10:30:00");
+        assertThat(emFalta(DIA3)).hasSize(1);
+        planoService.atualizar(maria.getId(), p.getId(), new Dados("Ramipril", "1 mg", Horario.DEITAR, null), null);
+        assertThat(emFalta(DIA3)).as("passou para as 22:00, que ainda não chegaram").isEmpty();
+
+        relogio.definir("2026-11-04T10:00:00");
+        assertThat(faltas.doDia(DIA3, null)).extracting(TomasEmFaltaService.Falta::hora).containsExactly("22:00");
+        assertThat(servico.registarFalta(maria.getId(), p.getId(), DIA3, null, null, gestora())).isTrue();
+        assertThat(historico.listar(DIA3, null)).extracting(HistoricoService.Linha::hora).containsExactly("22:00 (prevista)");
+        assertThat(emFalta(DIA3)).isEmpty();
+    }
+
+    @Test
+    void mudarAHoraDepoisDeTudoTerPassadoMantemAFaltaDaHoraAntiga() {
+        MedicacaoPlano p = prescrever("Ramipril", Horario.MANHA);
+        relogio.definir("2026-11-03T23:30:00");
+        planoService.atualizar(maria.getId(), p.getId(), new Dados("Ramipril", "1 mg", Horario.DEITAR, null), null);
+        relogio.definir("2026-11-04T10:00:00");
+        assertThat(faltas.doDia(DIA3, null)).extracting(TomasEmFaltaService.Falta::hora).containsExactly("09:00");
+    }
+
+    @Test
+    void outroMedicamentoNaMesmaLinhaNaoEscondeAFaltaDoAnteriorECadaUmaSeTrataNaSuaHora() {
+        MedicacaoPlano p = prescrever("Ramipril", Horario.MANHA);
+        relogio.definir("2026-11-03T10:30:00");
+        planoService.atualizar(maria.getId(), p.getId(), new Dados("Varfarina", "5 mg", Horario.DEITAR, null), null);
+        relogio.definir("2026-11-04T10:00:00");
+        assertThat(emFalta(DIA3)).containsExactly("Ramipril 1 mg", "Varfarina 5 mg");
+        servico.registarFalta(maria.getId(), p.getId(), Horario.DEITAR, DIA3, null, null, gestora());
+        assertThat(historico.listar(DIA3, null)).extracting(HistoricoService.Linha::descricao).containsExactly("Varfarina 5 mg");
+    }
+
+    @Test
+    void quemEsteveForaAHoraDaTomaNaoATemEmAtrasoMasAFichaAvisa() {
+        prescrever("Ramipril", Horario.MANHA);
+        prescrever("Metformina", Horario.ALMOCO);
+        relogio.definir("2026-11-03T07:00:00");
+        utenteAdmin.definirAtivo(maria.getId(), false);
+        relogio.definir("2026-11-03T12:00:00");
+        utenteAdmin.definirAtivo(maria.getId(), true);
+        assertThat(grelha.cartoes().get(0).atraso()).isFalse();
+        var linhas = fichas.montar(maria.getId(), FichaService.Painel.MEDICACAO, null, null, FichaService.Aba.REGISTOS, true)
+                .grupos().stream().flatMap(g -> g.linhas().stream()).toList();
+        assertThat(linhas).noneMatch(FichaService.LinhaToma::atraso);
+        assertThat(linhas).extracting(FichaService.LinhaToma::mudanca)
+                .containsExactly("Estava fora do lar às 09:00: confirmar com a enfermagem antes de dar", null);
+
+        relogio.definir("2026-11-03T14:30:00");                                  // a do almoço já apanhou o utente no lar
+        assertThat(grelha.cartoes().get(0).atraso()).isTrue();
+    }
+
+    private pt.lar.models.UtilizadorGestao gestora() {
+        return utilizadores.findByUsername("rita").orElseGet(() -> utilizadores.save(
+                new pt.lar.models.UtilizadorGestao("Enfermeira Rita", "rita", "x", pt.lar.models.Perfil.ENFERMEIRO)));
+    }
 }

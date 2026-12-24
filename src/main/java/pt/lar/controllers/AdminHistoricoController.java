@@ -59,7 +59,8 @@ public class AdminHistoricoController {
 
     /** Trata uma toma sem registo: {@code resultado} é «DADA» ou um motivo. */
     @PostMapping("/admin/historico/faltas")
-    String registarFalta(@RequestParam Long utenteId, @RequestParam Long planoId, @RequestParam String resultado,
+    String registarFalta(@RequestParam Long utenteId, @RequestParam Long planoId, @RequestParam(required = false) pt.lar.models.Horario horario,
+                         @RequestParam String resultado,
                          @RequestParam(defaultValue = "") String nota,
                          @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate dia,
                          @RequestParam(required = false) Long utente,
@@ -67,7 +68,7 @@ public class AdminHistoricoController {
                          Principal quem, RedirectAttributes ra) {
         pt.lar.models.MotivoToma motivo = "DADA".equals(resultado) ? null : pt.lar.models.MotivoToma.de(resultado)
                 .orElseThrow(() -> new org.springframework.web.server.ResponseStatusException(org.springframework.http.HttpStatus.BAD_REQUEST));
-        boolean ok = registos.registarFalta(utenteId, planoId, dia, motivo, nota,
+        boolean ok = registos.registarFalta(utenteId, planoId, horario, dia, motivo, nota,
                 utilizadores.findByUsername(quem.getName()).orElse(null));
         ra.addFlashAttribute(ok ? "sucesso" : "erro", ok ? "Toma registada." : "Esta toma já não estava sem registo.");
         return "redirect:/admin/historico?dia=" + dia + (utente != null ? "&utente=" + utente : "")

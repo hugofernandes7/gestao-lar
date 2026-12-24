@@ -13,6 +13,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
 import pt.lar.models.Funcionario;
+import pt.lar.models.Horario;
 import pt.lar.models.LocalDor;
 import pt.lar.models.MedicacaoPlano;
 import pt.lar.models.MomentoHidratacao;
@@ -213,9 +214,15 @@ public class RegistoService {
      * quem a registou e quando. Devolve false se entretanto já não estava em falta.
      */
     public boolean registarFalta(Long utenteId, Long planoId, LocalDate dia, MotivoToma motivo, String nota, UtilizadorGestao por) {
+        return registarFalta(utenteId, planoId, null, dia, motivo, nota, por);
+    }
+
+    /** {@code horario}: qual das tomas dessa linha (null = a primeira), se nesse dia a linha mudou de medicamento e de hora. */
+    public boolean registarFalta(Long utenteId, Long planoId, Horario horario, LocalDate dia, MotivoToma motivo, String nota,
+                                 UtilizadorGestao por) {
         if (por == null) throw new ResponseStatusException(HttpStatus.FORBIDDEN);
         Optional<TomasEmFaltaService.Falta> falta = tomasEmFalta.doDia(dia, utenteId).stream()
-                .filter(f -> f.planoId().equals(planoId)).findFirst();
+                .filter(f -> f.planoId().equals(planoId) && (horario == null || f.horario() == horario)).findFirst();
         if (falta.isEmpty()) return false;
         try {
             transacao.executeWithoutResult(estado -> {
@@ -247,7 +254,7 @@ public class RegistoService {
         exigirSessao(utenteId, TipoRegisto.REFEICAO, por);
         Utente u = utenteAtivo(utenteId);
         Instant agora = clock.instant();
-        LocalDate dia = regras.diaDe(agora);
+        LocalDate dia = regras.diaDaMedicacao(agora);
         Optional<Registo> existente = registos.findFirstByUtenteIdAndTipoAndRefeicaoAndDiaAndAnuladoFalse(
                 utenteId, TipoRegisto.REFEICAO, refeicao, dia);
         if (existente.isPresent() && !substituir) {
@@ -285,7 +292,7 @@ public class RegistoService {
         exigirSessao(utenteId, TipoRegisto.HIDRATACAO, por);
         Utente u = utenteAtivo(utenteId);
         Instant agora = clock.instant();
-        LocalDate dia = regras.diaDe(agora);
+        LocalDate dia = regras.diaDaMedicacao(agora);
         Optional<Registo> existente = registos.findFirstByUtenteIdAndTipoAndMomentoAndDiaAndAnuladoFalse(
                 utenteId, TipoRegisto.HIDRATACAO, momento, dia);
         if (existente.isPresent() && !substituir) {
@@ -413,6 +420,11 @@ public class RegistoService {
         if (java.util.Objects.equals(nova, r.getNota())) return;      // nada mudou: não cria versão
         r.setNota(nova);
         notas.save(new RegistoNotaHistorico(r, nova, clock.instant(), por));   // guarda esta versão (null = nota removida)
+    }
+
+    @Transactional(readOnly = true)
+    public String notaAtual(Long registoId) {
+        return registos.findById(registoId).map(Registo::getNota).orElse(null);
     }
 
     private static String limparNota(String texto) {

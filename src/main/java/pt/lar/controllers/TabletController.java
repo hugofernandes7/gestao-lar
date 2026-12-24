@@ -57,9 +57,12 @@ public class TabletController {
     private final DefinicoesService definicoes;
     private final SaudeService saude;
     private final VigilanciaService vigilancia;
+    private final Rascunhos rascunhos;
 
     public TabletController(GrelhaService grelha, FichaService ficha, RegistoService registos, Formatos fmt,
-                            DefinicoesService definicoes, SaudeService saude, VigilanciaService vigilancia) {
+                            DefinicoesService definicoes, SaudeService saude, VigilanciaService vigilancia,
+                            Rascunhos rascunhos) {
+        this.rascunhos = rascunhos;
         this.vigilancia = vigilancia;
         this.saude = saude;
         this.definicoes = definicoes;
@@ -68,11 +71,6 @@ public class TabletController {
         this.registos = registos;
         this.fmt = fmt;
     }
-
-    /** Nota escrita mas não guardada, por a sessão de PIN ter acabado; volta a aparecer depois do PIN. */
-    record RascunhoNota(Long utenteId, Long registoId, String texto) implements java.io.Serializable {}
-
-    private static final String RASCUNHO = "lar.nota.rascunho";
 
     @GetMapping("/")
     String raiz() {
@@ -100,7 +98,7 @@ public class TabletController {
     Object ficha(@PathVariable Long id,
                  @RequestParam(required = false) String painel,
                  @RequestParam(required = false) String aba,
-                 @RequestHeader(value = "HX-Request", required = false) String htmx,
+                 @RequestHeader(value = "HX-Request", required = false) String htmx, HttpServletRequest pedido,
                  @RequestAttribute(name = FUNCIONARIA, required = false) Funcionario por,
                  Model model) {
         Painel p = Painel.de(painel);
@@ -110,7 +108,9 @@ public class TabletController {
             if (por == null) return pedirAcessoPara(id, htmx != null, "saude");   // a Saúde exige sempre sessão
             saude.registarAcesso(id, por);                                         // cada abertura fica registada
         }
-        model.addAttribute("f", ficha.montar(id, p, null, null, a, por != null));
+        FichaService.Ficha f = ficha.montar(id, p, null, null, a, por != null);
+        model.addAttribute("f", f);
+        porGuardar(f, pedido.getSession(false), por, model);
         return htmx != null ? "tablet/ficha :: conteudo" : "tablet/ficha";
     }
 
@@ -120,14 +120,14 @@ public class TabletController {
      */
     @GetMapping("/tablet/utentes/{id}/registos/{registoId}/nota")
     Object painelNota(@PathVariable Long id, @PathVariable Long registoId,
-                      @RequestHeader(value = "HX-Request", required = false) String htmx, HttpSession http,
+                      @RequestHeader(value = "HX-Request", required = false) String htmx, HttpServletRequest pedido,
                       @RequestAttribute(name = FUNCIONARIA, required = false) Funcionario por, Model model) {
         if (por == null && registos.notaExigeSessao(id, registoId)) return pedirAcessoPara(id, htmx != null, "nota-" + registoId);
-        if (http.getAttribute(RASCUNHO) instanceof RascunhoNota r) {      // só serve uma vez, e só para esta nota
-            http.removeAttribute(RASCUNHO);
-            if (r.registoId().equals(registoId) && r.utenteId().equals(id)) model.addAttribute("rascunhoNota", r.texto());
-        }
-        model.addAttribute("f", ficha.montar(id, Painel.NOTA, null, registoId, FichaService.Aba.REGISTOS, por != null));
+        FichaService.Ficha f = ficha.montar(id, Painel.NOTA, null, registoId, FichaService.Aba.REGISTOS, por != null);
+        model.addAttribute("f", f);
+        // se alguém mudou a nota entretanto, o rascunho mostra-se à parte: guardá-lo por cima apagava o texto da outra pessoa
+        rascunhos.tirarNota(pedido.getSession(false), registoId, por).ifPresent(r -> model.addAttribute(
+                java.util.Objects.equals(r.notaAnterior(), f.notaAtual()) ? "rascunhoNota" : "rascunhoAparte", r.texto()));
         return htmx != null ? "tablet/ficha :: conteudo" : "tablet/ficha";
     }
 
@@ -164,11 +164,39 @@ public class TabletController {
     // ---- Vigilância pós-queda: «Fazer» → 3 respostas → Guardar (sempre com PIN) ---------------------------
 
     @GetMapping("/tablet/utentes/{id}/vigilancia")
-    Object painelVigilancia(@PathVariable Long id, @RequestHeader(value = "HX-Request", required = false) String htmx,
+    Object painelVigilancia(@PathVariable Long id, @RequestHeader(value = "HX-Request", required = false) String htmx, HttpServletRequest pedido,
                             @RequestAttribute(name = FUNCIONARIA, required = false) Funcionario por, Model model) {
         if (por == null) return pedirAcessoPara(id, htmx != null, "vigilancia");
-        model.addAttribute("f", ficha.montar(id, Painel.VIGILANCIA, null, null, FichaService.Aba.REGISTOS, true));
+        FichaService.Ficha f = ficha.montar(id, Painel.VIGILANCIA, null, null, FichaService.Aba.REGISTOS, true);
+        model.addAttribute("f", f);
+        porGuardar(f, pedido.getSession(false), por, model);
         return htmx != null ? "tablet/ficha :: conteudo" : "tablet/ficha";
+    }
+
+    /** Respostas já dadas a esta verificação e ainda por guardar (a sessão acabou, ou o ecrã voltou sozinho à grelha). */
+    private void porGuardar(FichaService.Ficha f, HttpSession http, Funcionario por, Model model) {
+        if (f.painel() != Painel.VIGILANCIA) return;
+        rascunhos.vigilancia(http, f.vigilancia().verificacaoId(), por).ifPresent(r -> {
+            model.addAttribute("respostas", r);
+            model.addAttribute("respostasHora", fmt.hora(r.quando()));
+        });
+    }
+
+    /** Cada resposta tocada fica logo no servidor (só na sessão HTTP; nada é registado) e renova a sessão de PIN. */
+    @PostMapping("/tablet/utentes/{id}/vigilancia/{verificacaoId}/rascunho")
+    @org.springframework.web.bind.annotation.ResponseStatus(HttpStatus.NO_CONTENT)
+    @org.springframework.web.bind.annotation.ResponseBody
+    void rascunhoVigilancia(@PathVariable Long id, @PathVariable Long verificacaoId, @RequestParam(required = false) String consciente,
+                            @RequestParam(required = false) String dor, @RequestParam(required = false) String move, HttpSession http) {
+        rascunhos.guardarVigilancia(http, verificacaoId, consciente, dor, move);
+    }
+
+    /** «Cancelar»: as respostas não voltam a aparecer. */
+    @PostMapping("/tablet/utentes/{id}/vigilancia/cancelar")
+    Object cancelarVigilancia(@PathVariable Long id, HttpServletRequest pedido,
+                              @RequestAttribute(name = FUNCIONARIA, required = false) Funcionario por, Model model) {
+        rascunhos.apagarVigilancia(pedido.getSession(false));
+        return resposta(id, Painel.NENHUM, null, por, model);
     }
 
     /** As respostas nunca vêm por defeito: sem as 3 (consciente: sim|nao; dor; move) nada se grava. */
@@ -177,15 +205,25 @@ public class TabletController {
                               @RequestParam(required = false) String consciente,
                               @RequestParam(required = false) String dor,
                               @RequestParam(required = false) String move,
+                              @RequestHeader(value = "HX-Request", required = false) String htmx, HttpSession http,
                               @RequestAttribute(name = FUNCIONARIA, required = false) Funcionario por, Model model) {
+        if (por == null) {                                       // a sessão acabou a meio: as respostas voltam depois do PIN
+            rascunhos.guardarVigilancia(http, verificacaoId, consciente, dor, move);
+            return pedirAcessoPara(id, htmx != null, "vigilancia");
+        }
         Boolean c = "sim".equals(consciente) ? Boolean.TRUE : "nao".equals(consciente) ? Boolean.FALSE : null;
         try {
             var feita = vigilancia.registar(id, verificacaoId, new VigilanciaService.Respostas(c, dor, move), por);
+            rascunhos.apagarVigilancia(http);
             Mensagem m = new Mensagem(feita.registo().getDescricao() + " registada às " + fmt.hora(feita.registo().getDataHora()),
                     null, false, "nenhum", false);
             return resposta(id, Painel.NENHUM, m, por, model);      // com alerta, a ficha mostra «Avisar a enfermagem agora»
         } catch (VigilanciaService.RespostasInvalidasException e) {
-            return resposta(id, Painel.VIGILANCIA, Mensagem.info("Responda às 3 perguntas antes de guardar."), por, model);
+            FichaService.Ficha f = ficha.montar(id, Painel.VIGILANCIA, Mensagem.info("Responda às 3 perguntas antes de guardar."), null,
+                    FichaService.Aba.REGISTOS, true);
+            model.addAttribute("f", f);
+            porGuardar(f, http, por, model);
+            return "tablet/ficha :: conteudo";
         }
     }
 
@@ -386,7 +424,7 @@ public class TabletController {
         try {
             registos.nota(id, registoId, nota, por);
         } catch (SessaoNecessariaException e) {      // a sessão acabou enquanto escrevia: o texto não se pode perder
-            http.setAttribute(RASCUNHO, new RascunhoNota(id, registoId, nota));
+            rascunhos.guardarNota(http, registoId, nota, registos.notaAtual(registoId));
             return pedirAcessoPara(id, htmx != null, "nota-" + registoId);
         }
         Mensagem m = Mensagem.info(nota.isBlank() ? "Nota removida." : "Nota guardada.");

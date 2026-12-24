@@ -4,6 +4,7 @@ import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.LocalTime;
+import java.util.Comparator;
 import java.util.EnumMap;
 import java.util.List;
 import java.util.Map;
@@ -42,9 +43,10 @@ public class RefeicaoService {
 
     /**
      * A refeição de um registo feito neste instante: a última janela que já começou nesse dia (regista-se depois de
-     * comer). Antes da primeira janela do dia, o pequeno-almoço.
+     * comer). Antes da primeira janela do dia, o pequeno-almoço; de madrugada ainda é a ceia da véspera.
      */
     public Refeicao atual(Instant instante) {
+        if (regras.deMadrugada(instante)) return Refeicao.CEIA;
         LocalTime t = instante.atZone(clock.getZone()).toLocalTime();
         Map<Refeicao, LocalTime> inicios = inicios();
         Refeicao escolhida = Refeicao.PEQUENO_ALMOCO;
@@ -68,7 +70,7 @@ public class RefeicaoService {
     /** O registo ativo desta refeição, hoje, se existir. */
     @Transactional(readOnly = true)
     public Optional<Registo> deHoje(Long utenteId, Refeicao refeicao) {
-        LocalDate dia = regras.diaDe(clock.instant());
+        LocalDate dia = regras.diaDaMedicacao(clock.instant());
         return registos.findFirstByUtenteIdAndTipoAndRefeicaoAndDiaAndAnuladoFalse(utenteId, TipoRegisto.REFEICAO, refeicao, dia);
     }
 
@@ -76,7 +78,10 @@ public class RefeicaoService {
     @Transactional(readOnly = true)
     public boolean comePouco(Long utenteId) {
         int n = Math.max(1, Math.min(3, props.refeicoes().poucasSeguidas()));
-        List<Registo> ultimas = registos.findTop3ByUtenteIdAndTipoAndAnuladoFalseOrderByDataHoraDesc(utenteId, TipoRegisto.REFEICAO);
+        // pela ordem das refeições e não da hora do registo: corrigir o pequeno-almoço à noite não faz dele a última refeição
+        // (no máximo 5 por dia: 15 chegam para ter completos os dias das 3 últimas)
+        List<Registo> ultimas = registos.findTop15ByUtenteIdAndTipoAndAnuladoFalseOrderByDiaDesc(utenteId, TipoRegisto.REFEICAO).stream()
+                .sorted(Comparator.comparing(Registo::getDia).thenComparing(Registo::getRefeicao).reversed()).toList();
         if (ultimas.size() < n) return false;
         return ultimas.stream().limit(n).allMatch(r -> QuantidadeRefeicao.de(r.getDetalhe()).map(QuantidadeRefeicao::isPouca).orElse(false));
     }
