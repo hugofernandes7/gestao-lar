@@ -165,6 +165,42 @@ class FichaUiTest extends BaseUiTest {
         org.assertj.core.api.Assertions.assertThat(notaGuardada(u, TipoRegisto.QUEDA)).isEqualTo("Caiu ao levantar-se da cama");
     }
 
+    @Test
+    void naoTomouComMotivoCustaTresToquesEDepoisPodeSeDar() {
+        Utente u = utente("Maria Silva");
+        plano(u, "Paracetamol", pt.lar.models.Horario.MANHA);
+        sessaoRapida();
+        pagina.navigate(url("/tablet/utentes/" + u.getId()));
+        zerarToques();
+        tocar(botao("Medicação"));
+        tocar(botao("Não tomou"));
+        assertThat(pagina.locator(".painel-nao-tomou .btn-opcao")).hasCount(10);
+        tocar(botao("Cuspiu"));
+        assertThat(pagina.locator(".toma-nao")).containsText("Recusou (cuspiu) às 10:30");
+        org.assertj.core.api.Assertions.assertThat(toques()).isEqualTo(3);
+        assertThat(pagina.locator(".toma-atraso")).hasCount(0);
+
+        tocar(pagina.locator(".btn-dado"));                     // aceitou mais tarde
+        assertThat(pagina.locator(".toma-dada")).hasCount(1);
+        tocar(botao("Desfazer"));
+        assertThat(pagina.locator(".toma-nao")).containsText("Recusou (cuspiu)");
+    }
+
+    @Test
+    void outroMotivoAbreLogoANota() {
+        sessaoRapida();
+        Utente u = utente("Maria Silva");
+        plano(u, "Paracetamol", pt.lar.models.Horario.MANHA);
+        pagina.navigate(url("/tablet/utentes/" + u.getId() + "?painel=medicacao"));
+        tocar(botao("Não tomou"));
+        tocar(botao("Outro motivo").last());
+        assertThat(caixaDeNota()).isFocused();
+        caixaDeNota().fill("Estava no cabeleireiro");
+        tocar(botao("Guardar"));
+        assertThat(pagina.locator(".hoje")).containsText("Estava no cabeleireiro");
+        org.assertj.core.api.Assertions.assertThat(notaGuardada(u, TipoRegisto.TOMA)).isEqualTo("Estava no cabeleireiro");
+    }
+
     // ---- nota pela secção "Hoje" (mais tarde, depois dos 10 s) ------------------------------
 
     @Test

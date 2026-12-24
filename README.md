@@ -307,9 +307,17 @@ Se usares outra rede, é o IPv4 do adaptador ligado a essa rede.
     uma versão com a hora (`registo_nota_historico`). No histórico, "Versões da nota (n)" mostra todas, da mais
     antiga à mais recente, incluindo "(nota removida)" e também nas ocorrências anuladas.
 
+- **Tomas recusadas ou não dadas:** no tablet, Medicação → **Não tomou** → motivo (3 toques). O motivo define o resultado:
+  *Recusou* (não quis, cuspiu, outro) ou *Não dada* (não consegue engolir, vómitos, a dormir, ausente do lar, falta o
+  medicamento, indicação clínica, outro). «Outro motivo» abre logo a nota. Deixa de contar como atraso, mas a página
+  Utentes avisa a enfermagem. Se o utente aceitar mais tarde, «Dado» substitui o registo (e «Desfazer» repõe-no).
+  Sem PIN, o tablet diz só «Medicação não tomada». Na ficha de emergência, uma recusa nunca aparece como última toma
+  dada: aparece à parte, com a data e o motivo.
 - **Medicação sem registo:** se no dia de medicação anterior ficaram tomas por registar, a página Utentes avisa e leva ao
   histórico desse dia, que as lista (horário, quarto, utente, medicamento). No tablet, o painel
-  de Medicação do utente (com PIN) mostra no topo «Sem registo em 03/11 — avisar a enfermagem» e quais.
+  de Medicação do utente (com PIN) mostra no topo «Sem registo em 03/11 — avisar a enfermagem» e quais. No histórico,
+  a enfermagem trata cada uma: *Foi dada*, *Recusou* ou *Não dada* com motivo, e nota opcional. Fica com a hora prevista
+  («prevista»), quem a registou e quando.
 
 ### Regras de negócio
 | Regra | Detalhe |
@@ -403,12 +411,13 @@ nessa altura; depois funciona offline. Para correr só os testes sem interface: 
 | `RefeicaoPesoMvcTest` | rotas, confirmação de substituição, exigência de sessão por tipo, Hoje e filtro por tipo no admin |
 | `RefeicaoPesoUiTest` | **grelha 3×2 visível sem scroll nas 15 fichas, botões ≥ 2 cm, contagem de toques por fluxo (refeição 2, trocar 3, substituir 3, peso 2)**, teclado do peso, alertas, desfazer |
 | `TomasEmFaltaTest` | toma depois da meia-noite conta para a véspera e não ocupa a da noite seguinte; tomas sem registo visíveis nos dias seguintes, com mudanças de plano, anulações e utente desativado; avisos no admin e no tablet |
+| `TomaNaoDadaTest` | recusou / não dada com motivo: sem atraso nem falta, dar depois e desfazer, nunca aparece como dada (Hoje, histórico, ficha de emergência), notas só com PIN, tratar faltas no admin, restrições da BD |
 | `NotaSessaoMvcTest` | notas só com PIN, autor de cada versão, rascunho recuperado se a sessão acabar a meio |
 | `VigilanciaServiceTest` | os 4 pontos nascem com a queda, intervalos da configuração, atraso aos 30 min (29:59 / 30:00 / 30:01), anular a queda cancela as pendentes, respostas obrigatórias, alerta, PIN obrigatório, descrição do histórico |
 | `VigilanciaMvcTest` | aviso sem PIN, «Fazer» pede PIN e volta ao painel, perguntas sem nada preenchido, resposta incompleta não grava, bloco de alerta, selo na grelha, histórico e filtro no admin |
 | `VigilanciaUiTest` | **Fazer → 3 respostas → Guardar = 5 toques**, Guardar só com as 3, botões ≥ 2 cm, alerta, selo laranja com ícone, queda anulada tira o aviso |
 
-Total: **526 testes** (mais 7, `CapturasEsteticasTest`, que só correm com `-Dcapturas=true`). Os de interface demoram
+Total: **543 testes** (mais 7, `CapturasEsteticasTest`, que só correm com `-Dcapturas=true`). Os de interface demoram
 cerca de 3 minutos porque esperam temporizadores reais de 10 s e 60 s.
 O `axe.min.js` está em `src/test/resources/axe/` e só é usado nos testes (a aplicação não tem dependências externas).
 
@@ -424,7 +433,7 @@ src/main/java/pt/lar/
   repositories/  Spring Data JPA
   services/      Regras, RegistoService, GrelhaService, FichaService, PlanoService, …
 src/main/resources/
-  db/migration/  V1__schema.sql, V2__fotos_e_historico_de_notas.sql, V3__perfil_de_atencao.sql, V4__funcionarios_e_acesso_por_pin.sql, V5__definicoes.sql, V6__banho_nunca_exige_sessao.sql, V7__condicoes_e_saude.sql, V8__catalogo_editavel_e_validacao_de_protocolos.sql, V9__refeicoes_e_peso.sql, V10__substituicao_de_refeicao.sql, V11__vigilancia_pos_queda.sql, V12__hidratacao.sql, V13__ficha_de_emergencia.sql, V14__notas_com_autor_e_inatividade.sql (Flyway)
+  db/migration/  V1__schema.sql, V2__fotos_e_historico_de_notas.sql, V3__perfil_de_atencao.sql, V4__funcionarios_e_acesso_por_pin.sql, V5__definicoes.sql, V6__banho_nunca_exige_sessao.sql, V7__condicoes_e_saude.sql, V8__catalogo_editavel_e_validacao_de_protocolos.sql, V9__refeicoes_e_peso.sql, V10__substituicao_de_refeicao.sql, V11__vigilancia_pos_queda.sql, V12__hidratacao.sql, V13__ficha_de_emergencia.sql, V14__notas_com_autor_e_inatividade.sql, V15__toma_recusada_ou_nao_dada.sql (Flyway)
   templates/     tablet/*, admin/*  (Thymeleaf)
   static/        css/, fonts/ (Atkinson Hyperlegible), js/htmx.min.js (local), manifest.json, icons/
 screenshots/final/   capturas 1280×800 do aspeto final (grelha, ficha, admin)

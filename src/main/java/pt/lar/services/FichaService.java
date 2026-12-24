@@ -39,7 +39,7 @@ import pt.lar.services.Regras;
 public class FichaService {
 
     public enum Painel {
-        NENHUM, QUEDA, DOR, MEDICACAO, NOTA, REFEICAO, HIDRATACAO, VIGILANCIA, VIGILANCIA_ALERTA;
+        NENHUM, QUEDA, DOR, MEDICACAO, NOTA, REFEICAO, HIDRATACAO, VIGILANCIA, VIGILANCIA_ALERTA, NAO_TOMOU;
 
         public static Painel de(String s) {
             if (s == null) return NENHUM;
@@ -64,11 +64,12 @@ public class FichaService {
 
     public record Aviso(String texto) {}
 
-    public record LinhaToma(MedicacaoPlano plano, boolean dada, String horaDada, boolean atraso) {}
+    /** {@code naoTomou}: "Recusou (não quis)" quando a toma foi registada como não dada; null nos outros casos. */
+    public record LinhaToma(MedicacaoPlano plano, boolean dada, String horaDada, boolean atraso, String naoTomou) {}
 
     public record GrupoToma(Horario horario, String hora, List<LinhaToma> linhas) {}
 
-    /** {@code ocorrencia} (queda/dor) permite o botão "Nota" na secção Hoje. */
+    /** {@code ocorrencia} (queda, dor ou, com PIN, toma não dada) permite o botão "Nota" na secção Hoje. */
     public record LinhaHoje(Long registoId, boolean ocorrencia, String hora, String texto, String nota) {}
 
     /** Separadores da ficha: os registos de sempre (por defeito) e "Sobre mim" (só leitura). */
@@ -214,7 +215,7 @@ public class FichaService {
     private Ficha montar(Long utenteId, Painel painel, Mensagem mensagem, Long registoNota, Aba aba, boolean comSessao,
                          Refeicao refeicaoEscolhida, QuantidadeRefeicao confirmar,
                          MomentoHidratacao momentoEscolhido, NivelHidratacao nivelConfirmar) {
-        if (painel == Painel.MEDICACAO && !comSessao) painel = Painel.NENHUM;
+        if ((painel == Painel.MEDICACAO || painel == Painel.NAO_TOMOU) && !comSessao) painel = Painel.NENHUM;
         if (aba == Aba.SAUDE && !comSessao) aba = Aba.REGISTOS;   // a Saúde nunca se mostra sem sessão de PIN
         if (aba != Aba.REGISTOS) painel = Painel.NENHUM;          // "Sobre mim" e "Saúde" são só leitura: sem painéis
         Utente utente = utentes.findById(utenteId).filter(Utente::isAtivo)
@@ -236,20 +237,21 @@ public class FichaService {
         tomasDaVespera.stream().filter(r -> regras.diaDe(r.getDataHora()).equals(hojeCivil)).forEach(doDia::add);
         doDia.sort(Comparator.comparing(Registo::getDataHora));
         Registo banho = doDia.stream().filter(r -> r.getTipo() == TipoRegisto.BANHO).findFirst().orElse(null);
-        Map<Long, Registo> tomasDadas = new HashMap<>();
+        Map<Long, Registo> tomasRegistadas = new HashMap<>();
         for (Registo r : tomas) {
             if (r.getTipo() == TipoRegisto.TOMA && r.getMedicacaoPlano() != null) {
-                tomasDadas.put(r.getMedicacaoPlano().getId(), r);
+                tomasRegistadas.put(r.getMedicacaoPlano().getId(), r);
             }
         }
 
         List<MedicacaoPlano> plano = comSessao ? planos.findAtivosDoUtente(utenteId) : List.of();
         Map<Horario, List<LinhaToma>> porHorario = new EnumMap<>(Horario.class);
         for (MedicacaoPlano p : plano) {
-            Registo dado = tomasDadas.get(p.getId());
+            Registo r = tomasRegistadas.get(p.getId());
+            boolean dada = r != null && !r.isTomaNaoDada();
             porHorario.computeIfAbsent(p.getHorario(), h -> new ArrayList<>()).add(new LinhaToma(
-                    p, dado != null, dado == null ? null : fmt.hora(dado.getDataHora()),
-                    regras.emAtraso(p, dado != null, agora)));
+                    p, dada, r == null ? null : fmt.hora(r.getDataHora()), regras.emAtraso(p, r != null, agora),
+                    r != null && !dada ? r.getMotivo().texto() : null));
         }
         List<GrupoToma> grupos = porHorario.entrySet().stream()
                 .map(e -> new GrupoToma(e.getKey(), props.horaDe(e.getKey()).toString(), e.getValue()))
@@ -260,7 +262,8 @@ public class FichaService {
             Registo r = doDia.get(i);
             String texto = textoHoje(r, comSessao);
             if (texto == null) continue;                  // p. ex. o peso: não aparece nas vistas normais
-            hoje.add(new LinhaHoje(r.getId(), r.getTipo().isOcorrencia(), fmt.hora(r.getDataHora()), texto, r.getNota()));
+            hoje.add(new LinhaHoje(r.getId(), r.getTipo().isOcorrencia() || (comSessao && r.isTomaNaoDada()),
+                    fmt.hora(r.getDataHora()), texto, r.getTipo() == TipoRegisto.TOMA && !comSessao ? null : r.getNota()));
         }
 
         // Refeição: o botão mostra «Almoço: Metade» se a refeição de agora já está registada; o painel abre na detetada
@@ -372,7 +375,8 @@ public class FichaService {
             case BANHO -> "Banho";
             case QUEDA -> "Queda — " + ("COM_LESAO".equals(r.getDetalhe()) ? "com lesão" : "sem lesão");
             case DOR -> "Dor / mal-estar — " + localDor(r).toLowerCase();
-            case TOMA -> comSessao ? "Medicação: " + r.getDescricao() : "Medicação dada";
+            case TOMA -> !comSessao ? (r.isTomaNaoDada() ? "Medicação não tomada" : "Medicação dada")
+                    : "Medicação: " + r.getDescricao() + (r.isTomaNaoDada() ? " — " + r.getMotivo().texto().toLowerCase() : "");
             case REFEICAO -> RefeicaoService.texto(r);
             case HIDRATACAO -> HidratacaoService.texto(r);
             case PESO -> comSessao ? "Peso registado" : null;     // o valor nunca aparece aqui; só na Saúde

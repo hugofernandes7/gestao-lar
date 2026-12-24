@@ -82,7 +82,7 @@ public class HistoricoService {
             case BANHO -> "";
             case QUEDA -> "COM_LESAO".equals(r.getDetalhe()) ? "Com lesão" : "Sem lesão";
             case DOR -> LocalDor.de(r.getDetalhe()).map(LocalDor::getEtiqueta).orElse("Outro");
-            case TOMA -> r.getDescricao() == null ? "" : r.getDescricao();
+            case TOMA -> (r.isTomaNaoDada() ? r.getMotivo().texto() + ": " : "") + (r.getDescricao() == null ? "" : r.getDescricao());
             case REFEICAO -> RefeicaoService.texto(r);
             case HIDRATACAO -> HidratacaoService.texto(r);
             case PESO -> "";
@@ -91,9 +91,13 @@ public class HistoricoService {
         String por = !r.isAnulado() ? null
                 : r.getAnuladoPor() != null ? r.getAnuladoPor().getNome() : "Tablet (sem identificação)";
         // uma toma da noite dada depois da meia-noite pertence à véspera
-        String hora = fmt.hora(r.getDataHora()) + (regras.diaDe(r.getDataHora()).isAfter(r.getDia()) ? " (dia seguinte)" : "");
+        String hora = fmt.hora(r.getDataHora()) + (regras.diaDe(r.getDataHora()).isAfter(r.getDia()) ? " (dia seguinte)" : "")
+                + (r.getRegistadoEm() != null ? " (prevista)" : "");
+        String quem = r.getRegistadoPor() != null
+                ? r.getRegistadoPor().getNome() + ", na gestão, em " + fmt.dataHora(r.getRegistadoEm())
+                : r.getRealizadoPor() == null ? null : r.getRealizadoPor().etiqueta();
         return new Linha(r.getId(), hora, r.getUtente().getNome(), tipo, descricao,
-                r.getRealizadoPor() == null ? null : r.getRealizadoPor().etiqueta(), r.getNota(), r.isAnulado(), por, fmt.dataHora(r.getAnuladoEm()), versoesNota,
+                quem, r.getNota(), r.isAnulado(), por, fmt.dataHora(r.getAnuladoEm()), versoesNota,
                 r.getSubstituiId() != null);
     }
 }

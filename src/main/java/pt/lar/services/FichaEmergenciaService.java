@@ -144,8 +144,7 @@ public class FichaEmergenciaService {
 
         List<LinhaMedicacao> listaMedicacao = new ArrayList<>();
         for (MedicacaoPlano p : planos.findAtivosDoUtente(id)) {
-            String ultima = registos.findFirstByMedicacaoPlanoIdAndTipoAndAnuladoFalseOrderByDataHoraDesc(p.getId(), TipoRegisto.TOMA)
-                    .map(r -> fmt.dataHora(r.getDataHora())).orElse(null);
+            String ultima = ultimaToma(p.getId());
             listaMedicacao.add(new LinhaMedicacao(p.getMedicamento(), p.getDose(),
                     p.getHorario().getEtiqueta() + " (" + props.horaDe(p.getHorario()) + ")", p.getObservacoes(), ultima));
         }
@@ -167,6 +166,24 @@ public class FichaEmergenciaService {
                 perfil.map(UtentePerfil::getAlergias).orElse(null), perfil.isPresent(),
                 listaCondicoes, listaMedicacao, perfil.map(this::estadoFuncional).orElse(List.of()), peso,
                 ocorrencias, u.getInfoEmergencia());
+    }
+
+    /**
+     * A última toma dada e, se depois dela houve uma recusada ou não dada, também essa: quem trata tem de saber que o
+     * utente pode não ter tomado o medicamento.
+     */
+    private String ultimaToma(Long planoId) {
+        Optional<Registo> dada = registos.findFirstByMedicacaoPlanoIdAndTipoAndMotivoIsNullAndAnuladoFalseOrderByDataHoraDesc(planoId, TipoRegisto.TOMA);
+        Optional<Registo> falhada = registos.findFirstByMedicacaoPlanoIdAndTipoAndMotivoIsNotNullAndAnuladoFalseOrderByDataHoraDesc(planoId, TipoRegisto.TOMA)
+                .filter(f -> dada.isEmpty() || f.getDataHora().isAfter(dada.get().getDataHora()));
+        String texto = dada.map(this::quandoFoiAToma).orElse(null);
+        if (falhada.isEmpty()) return texto;
+        Registo f = falhada.get();
+        return (texto == null ? "nenhuma dada" : texto) + ". " + f.getMotivo().texto() + " em " + quandoFoiAToma(f);
+    }
+
+    private String quandoFoiAToma(Registo r) {
+        return fmt.dataHora(r.getDataHora()) + (r.getRegistadoEm() != null ? " (hora prevista)" : "");
     }
 
     /** Estado funcional e de comunicação (o que importa a quem vai tratar e transportar); sem gostos nem tratamento. */

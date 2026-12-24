@@ -45,6 +45,7 @@ public class AdminHistoricoController {
                      Model model) {
         LocalDate d = dia != null ? dia : regras.hoje();
         model.addAttribute("linhas", historico.listar(d, utente, tipo));
+        model.addAttribute("resultadosToma", pt.lar.models.ResultadoToma.values());
         model.addAttribute("faltas", tipo == null || tipo == pt.lar.models.TipoRegisto.TOMA
                 ? tomasEmFalta.doDia(d, utente) : java.util.List.of());
         model.addAttribute("utentes", utentes.listar(true));
@@ -54,6 +55,23 @@ public class AdminHistoricoController {
         model.addAttribute("dia", d);
         model.addAttribute("menu", "historico");
         return "admin/historico";
+    }
+
+    /** Trata uma toma sem registo: {@code resultado} é «DADA» ou um motivo. */
+    @PostMapping("/admin/historico/faltas")
+    String registarFalta(@RequestParam Long utenteId, @RequestParam Long planoId, @RequestParam String resultado,
+                         @RequestParam(defaultValue = "") String nota,
+                         @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate dia,
+                         @RequestParam(required = false) Long utente,
+                         @RequestParam(required = false) pt.lar.models.TipoRegisto tipo,
+                         Principal quem, RedirectAttributes ra) {
+        pt.lar.models.MotivoToma motivo = "DADA".equals(resultado) ? null : pt.lar.models.MotivoToma.de(resultado)
+                .orElseThrow(() -> new org.springframework.web.server.ResponseStatusException(org.springframework.http.HttpStatus.BAD_REQUEST));
+        boolean ok = registos.registarFalta(utenteId, planoId, dia, motivo, nota,
+                utilizadores.findByUsername(quem.getName()).orElse(null));
+        ra.addFlashAttribute(ok ? "sucesso" : "erro", ok ? "Toma registada." : "Esta toma já não estava sem registo.");
+        return "redirect:/admin/historico?dia=" + dia + (utente != null ? "&utente=" + utente : "")
+                + (tipo != null ? "&tipo=" + tipo : "");
     }
 
     @PostMapping("/admin/registos/{id}/anular")

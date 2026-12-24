@@ -56,10 +56,15 @@ public interface RegistoRepository extends JpaRepository<Registo, Long> {
 
     Optional<Registo> findFirstByUtenteIdAndTipoAndMomentoAndDiaAndAnuladoFalse(Long utenteId, TipoRegisto tipo, pt.lar.models.MomentoHidratacao momento, LocalDate dia);
 
-    /** A última toma (não anulada) deste plano de medicação, de qualquer dia. */
-    Optional<Registo> findFirstByMedicacaoPlanoIdAndTipoAndAnuladoFalseOrderByDataHoraDesc(Long planoId, TipoRegisto tipo);
+    /** A última toma DADA deste plano (motivo nulo), de qualquer dia. */
+    Optional<Registo> findFirstByMedicacaoPlanoIdAndTipoAndMotivoIsNullAndAnuladoFalseOrderByDataHoraDesc(Long planoId, TipoRegisto tipo);
 
-    /** Ids dos planos que têm toma ativa registada no dia. */
+    /** A última toma recusada ou não dada deste plano, de qualquer dia. */
+    Optional<Registo> findFirstByMedicacaoPlanoIdAndTipoAndMotivoIsNotNullAndAnuladoFalseOrderByDataHoraDesc(Long planoId, TipoRegisto tipo);
+
+    long countByTipoAndDiaAndMotivoIsNotNullAndAnuladoFalse(TipoRegisto tipo, LocalDate dia);
+
+    /** Ids dos planos com registo de toma ativo no dia (dada, recusada ou não dada: já não está por tratar). */
     @Query("""
             select r.medicacaoPlano.id from Registo r
             where r.anulado = false and r.tipo = pt.lar.models.TipoRegisto.TOMA and r.dia = :dia

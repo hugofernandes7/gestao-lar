@@ -95,11 +95,24 @@ public class AdminUtenteController {
     String lista(@RequestParam(defaultValue = "false") boolean inativos, Model model) {
         model.addAttribute("utentes", servico.listar(inativos));
         model.addAttribute("inativos", inativos);
-        LocalDate dia = tomasEmFalta.ultimoDiaFechado();
-        model.addAttribute("diaFaltas", dia);
-        model.addAttribute("faltasOntem", tomasEmFalta.doDia(dia, null).size());
+        model.addAttribute("avisosMedicacao", avisosMedicacao());
         model.addAttribute("menu", "utentes");
         return "admin/utentes";
+    }
+
+    /** Aviso no topo da página, com ligação ao histórico desse dia. */
+    public record AvisoMedicacao(LocalDate dia, String texto) {}
+
+    private java.util.List<AvisoMedicacao> avisosMedicacao() {
+        LocalDate ontem = tomasEmFalta.ultimoDiaFechado();
+        java.util.List<AvisoMedicacao> r = new java.util.ArrayList<>();
+        long faltas = tomasEmFalta.doDia(ontem, null).size();
+        if (faltas > 0) r.add(new AvisoMedicacao(ontem, faltas == 1 ? "1 toma ficou sem registo" : faltas + " tomas ficaram sem registo"));
+        for (LocalDate d : java.util.List.of(tomasEmFalta.diaAtual(), ontem)) {
+            long n = tomasEmFalta.naoDadas(d);
+            if (n > 0) r.add(new AvisoMedicacao(d, n == 1 ? "1 toma recusada ou não dada" : n + " tomas recusadas ou não dadas"));
+        }
+        return r;
     }
 
     @GetMapping("/admin/utentes/novo")

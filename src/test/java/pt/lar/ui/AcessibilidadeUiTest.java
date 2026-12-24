@@ -73,6 +73,22 @@ class AcessibilidadeUiTest extends BaseVisualTest {
     }
 
     @Test
+    void naoTomouETomaRecusadaEFaltasNoAdmin() throws Exception {
+        iniciarSessao(1, "1111");
+        pagina.navigate(url("/tablet/utentes/" + quarto3.getId() + "?painel=medicacao"));
+        tocar(botao("Não tomou").first());
+        pagina.waitForSelector(".painel-nao-tomou");
+        verificar("motivos de não tomou");
+        tocar(botao("Não quis"));
+        pagina.waitForSelector(".toma-nao");
+        verificar("medicação (recusada)");
+        entrarNoAdmin();
+        verificar("admin: utentes com avisos de medicação");
+        pagina.navigate(url("/admin/historico?dia=2026-11-02&tipo=TOMA"));
+        verificar("admin: tomas sem registo");
+    }
+
+    @Test
     void paineisDeQuedaEDor() throws Exception {
         pagina.navigate(url("/tablet/utentes/" + quarto1.getId() + "?painel=queda"));
         verificar("painel de queda");

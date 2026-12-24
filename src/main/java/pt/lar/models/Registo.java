@@ -24,6 +24,9 @@ public class Registo {
     /** HIDRATACAO: o momento do dia (o detalhe guarda o nível, "0" a "3"). */
     @Enumerated(EnumType.STRING)
     private MomentoHidratacao momento;
+    /** TOMA recusada ou não dada: porquê (o detalhe guarda o resultado). Null numa toma dada. */
+    @Enumerated(EnumType.STRING)
+    private MotivoToma motivo;
     private String nota;
     private String descricao;
     @ManyToOne(fetch = FetchType.LAZY)
@@ -33,7 +36,7 @@ public class Registo {
     private Instant dataHora;
     @Column(nullable = false)
     private LocalDate dia;
-    /** REFEICAO: o registo (já anulado) que este substituiu; desfazer este repõe aquele. */
+    /** REFEICAO, HIDRATACAO, TOMA: o registo (já anulado) que este substituiu; desfazer este repõe aquele. */
     @Column(name = "substitui_id")
     private Long substituiId;
     @Column(nullable = false)
@@ -47,6 +50,12 @@ public class Registo {
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "realizado_por")
     private Funcionario realizadoPor;
+    /** Toma registada mais tarde no /admin: quem e quando. Nesse caso {@code dataHora} é a hora prevista. */
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "registado_por")
+    private UtilizadorGestao registadoPor;
+    @Column(name = "registado_em")
+    private Instant registadoEm;
 
     protected Registo() {}
 
@@ -74,6 +83,28 @@ public class Registo {
         this.anuladoEm = null;
         this.anuladoPor = null;
     }
+
+    /** Uma toma que não aconteceu (recusada ou não dada). Nunca pode ser contada nem mostrada como dada. */
+    public static Registo tomaNaoDada(MedicacaoPlano plano, String descricao, MotivoToma motivo, Instant dataHora, LocalDate dia) {
+        Registo r = new Registo(plano.getUtente(), TipoRegisto.TOMA, motivo.getResultado().name(), descricao, plano, dataHora, dia);
+        r.motivo = motivo;
+        return r;
+    }
+
+    public MotivoToma getMotivo() { return motivo; }
+
+    public boolean isTomaNaoDada() { return tipo == TipoRegisto.TOMA && motivo != null; }
+
+    /** Quedas, dores e tomas recusadas ou não dadas podem ter nota. */
+    public boolean aceitaNota() { return tipo.isOcorrencia() || isTomaNaoDada(); }
+
+    public void registadoDepois(UtilizadorGestao por, Instant quando) {
+        this.registadoPor = por;
+        this.registadoEm = quando;
+    }
+
+    public UtilizadorGestao getRegistadoPor() { return registadoPor; }
+    public Instant getRegistadoEm() { return registadoEm; }
 
     public Long getSubstituiId() { return substituiId; }
     public void setSubstituiId(Long id) { this.substituiId = id; }

@@ -16,6 +16,7 @@ import pt.lar.models.Funcionario;
 import pt.lar.models.LocalDor;
 import pt.lar.models.MedicacaoPlano;
 import pt.lar.models.MomentoHidratacao;
+import pt.lar.models.MotivoToma;
 import pt.lar.models.NivelHidratacao;
 import pt.lar.models.Peso;
 import pt.lar.models.QuantidadeRefeicao;
@@ -59,6 +60,7 @@ public class RegistoService {
 
     private final PesoRepository pesos;
     private final VigilanciaService vigilancia;
+    private final TomasEmFaltaService tomasEmFalta;
     private final TransactionTemplate transacao;
     private final RegistoRepository registos;
     private final RegistoNotaHistoricoRepository notas;
@@ -71,7 +73,8 @@ public class RegistoService {
     public RegistoService(RegistoRepository registos, RegistoNotaHistoricoRepository notas, UtenteRepository utentes,
                           MedicacaoPlanoRepository planos,
                           Regras regras, Clock clock, DefinicoesService definicoes, PesoRepository pesos,
-                          PlatformTransactionManager tm, VigilanciaService vigilancia) {
+                          PlatformTransactionManager tm, VigilanciaService vigilancia, TomasEmFaltaService tomasEmFalta) {
+        this.tomasEmFalta = tomasEmFalta;
         this.vigilancia = vigilancia;
         this.pesos = pesos;
         this.transacao = new TransactionTemplate(tm);
@@ -140,19 +143,83 @@ public class RegistoService {
     /** A toma exige sempre sessão de PIN (ver DefinicoesService): sem funcionária, recusa e não regista nada. */
     public Resultado toma(Long utenteId, Long planoId, Funcionario por) {
         exigirSessao(utenteId, TipoRegisto.TOMA, por);
-        MedicacaoPlano plano = planos.findById(planoId)
-                .filter(p -> p.isAtivo() && p.getUtente().getId().equals(utenteId))
-                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
+        MedicacaoPlano plano = planoAtivo(utenteId, planoId);
         Instant agora = clock.instant();
         LocalDate dia = regras.diaDaMedicacao(agora);
         Optional<Registo> existente = registos.findFirstByMedicacaoPlanoIdAndTipoAndDiaAndAnuladoFalse(planoId, TipoRegisto.TOMA, dia);
-        if (existente.isPresent()) return new Resultado(existente.get(), false);
+        if (existente.isPresent() && !existente.get().isTomaNaoDada()) return new Resultado(existente.get(), false);
         try {
+            if (existente.isPresent()) {                       // tinha recusado (ou não foi dada) e afinal tomou
+                Long anteriorId = existente.get().getId();
+                return new Resultado(transacao.execute(estado -> {
+                    Registo anterior = registos.findById(anteriorId).orElseThrow();
+                    if (!anterior.isAnulado()) anterior.anular(agora, null);
+                    registos.saveAndFlush(anterior);           // o UPDATE tem de sair antes do INSERT (índice único)
+                    Registo n = comAutor(new Registo(plano.getUtente(), TipoRegisto.TOMA, null, plano.descricao(), plano, agora, dia), por);
+                    n.setSubstituiId(anteriorId);
+                    return registos.saveAndFlush(n);
+                }), true);
+            }
             return new Resultado(registos.saveAndFlush(comAutor(new Registo(plano.getUtente(), TipoRegisto.TOMA, null,
                     plano.descricao(), plano, agora, dia), por)), true);
         } catch (DataIntegrityViolationException e) {
             return new Resultado(registos.findFirstByMedicacaoPlanoIdAndTipoAndDiaAndAnuladoFalse(planoId, TipoRegisto.TOMA, dia)
                     .orElseThrow(() -> e), false);
+        }
+    }
+
+    public MedicacaoPlano planoAtivo(Long utenteId, Long planoId) {
+        return planos.findById(planoId)
+                .filter(p -> p.isAtivo() && p.getUtente().getId().equals(utenteId))
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
+    }
+
+    /**
+     * Toma recusada ou não dada, com o motivo. Se a toma do dia já tem registo (dada ou não), não se mexe em nada: uma
+     * toma dada só deixa de o ser com «Desfazer» ou anulada no /admin.
+     */
+    public Resultado tomaNaoDada(Long utenteId, Long planoId, MotivoToma motivo, Funcionario por) {
+        exigirSessao(utenteId, TipoRegisto.TOMA, por);
+        MedicacaoPlano plano = planoAtivo(utenteId, planoId);
+        Instant agora = clock.instant();
+        LocalDate dia = regras.diaDaMedicacao(agora);
+        Optional<Registo> existente = registos.findFirstByMedicacaoPlanoIdAndTipoAndDiaAndAnuladoFalse(planoId, TipoRegisto.TOMA, dia);
+        if (existente.isPresent()) return new Resultado(existente.get(), false);
+        try {
+            return new Resultado(registos.saveAndFlush(
+                    comAutor(Registo.tomaNaoDada(plano, plano.descricao(), motivo, agora, dia), por)), true);
+        } catch (DataIntegrityViolationException e) {
+            return new Resultado(registos.findFirstByMedicacaoPlanoIdAndTipoAndDiaAndAnuladoFalse(planoId, TipoRegisto.TOMA, dia)
+                    .orElseThrow(() -> e), false);
+        }
+    }
+
+    /**
+     * No /admin: trata uma toma que ficou sem registo. {@code motivo} null = foi dada. Fica com a hora prevista, e com
+     * quem a registou e quando. Devolve false se entretanto já não estava em falta.
+     */
+    public boolean registarFalta(Long utenteId, Long planoId, LocalDate dia, MotivoToma motivo, String nota, UtilizadorGestao por) {
+        if (por == null) throw new ResponseStatusException(HttpStatus.FORBIDDEN);
+        Optional<TomasEmFaltaService.Falta> falta = tomasEmFalta.doDia(dia, utenteId).stream()
+                .filter(f -> f.planoId().equals(planoId)).findFirst();
+        if (falta.isEmpty()) return false;
+        try {
+            transacao.executeWithoutResult(estado -> {
+                MedicacaoPlano plano = planos.findById(planoId).orElseThrow();
+                Instant prevista = regras.instanteDaToma(falta.get().horario(), dia);
+                String descricao = falta.get().descricao();      // o que estava prescrito nesse dia, não o plano de agora
+                Registo r = motivo == null
+                        ? new Registo(plano.getUtente(), TipoRegisto.TOMA, null, descricao, plano, prevista, dia)
+                        : Registo.tomaNaoDada(plano, descricao, motivo, prevista, dia);
+                r.registadoDepois(por, clock.instant());
+                String n = limparNota(nota);
+                r.setNota(n);
+                registos.saveAndFlush(r);
+                if (n != null) notas.save(new RegistoNotaHistorico(r, n, clock.instant(), null));
+            });
+            return true;
+        } catch (DataIntegrityViolationException e) {             // outra pessoa registou-a ao mesmo tempo
+            return false;
         }
     }
 
@@ -304,7 +371,10 @@ public class RegistoService {
         registos.saveAndFlush(r);
         Registo anterior = registos.findById(r.getSubstituiId()).orElse(null);
         if (anterior == null || !anterior.isAnulado()) return;
-        boolean haOutroAtivo = anterior.getTipo() == TipoRegisto.HIDRATACAO
+        boolean haOutroAtivo = anterior.getTipo() == TipoRegisto.TOMA
+                ? registos.findFirstByMedicacaoPlanoIdAndTipoAndDiaAndAnuladoFalse(
+                        anterior.getMedicacaoPlano().getId(), TipoRegisto.TOMA, anterior.getDia()).isPresent()
+                : anterior.getTipo() == TipoRegisto.HIDRATACAO
                 ? registos.findFirstByUtenteIdAndTipoAndMomentoAndDiaAndAnuladoFalse(
                         anterior.getUtente().getId(), TipoRegisto.HIDRATACAO, anterior.getMomento(), anterior.getDia()).isPresent()
                 : registos.findFirstByUtenteIdAndTipoAndRefeicaoAndDiaAndAnuladoFalse(
@@ -324,13 +394,24 @@ public class RegistoService {
                 .filter(x -> x.getUtente().getId().equals(utenteId))
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
         exigirSessao(utenteId, r.getTipo(), por);
-        if (r.isAnulado() || !r.getTipo().isOcorrencia()) return;   // sem limite de tempo; só quedas/dores
-        String t = texto == null ? "" : texto.strip();
-        if (t.length() > MAX_NOTA) t = t.substring(0, MAX_NOTA);
-        String nova = t.isEmpty() ? null : t;
+        if (r.isAnulado() || !r.aceitaNota()) return;   // sem limite de tempo; quedas, dores e tomas não dadas
+        String nova = limparNota(texto);
         if (java.util.Objects.equals(nova, r.getNota())) return;      // nada mudou: não cria versão
         r.setNota(nova);
         notas.save(new RegistoNotaHistorico(r, nova, clock.instant(), por));   // guarda esta versão (null = nota removida)
+    }
+
+    private static String limparNota(String texto) {
+        String t = texto == null ? "" : texto.strip();
+        if (t.length() > MAX_NOTA) t = t.substring(0, MAX_NOTA);
+        return t.isEmpty() ? null : t;
+    }
+
+    /** Se abrir a nota deste registo exige PIN (a de uma toma exige sempre). */
+    public boolean notaExigeSessao(Long utenteId, Long registoId) {
+        return registos.findById(registoId).filter(r -> r.getUtente().getId().equals(utenteId))
+                .map(r -> definicoes.exige(r.getTipo()))
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
     }
 
     public Long utenteDoRegisto(Long registoId) {

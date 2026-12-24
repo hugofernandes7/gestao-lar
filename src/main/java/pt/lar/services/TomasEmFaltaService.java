@@ -32,7 +32,7 @@ import pt.lar.repositories.UtenteInatividadeRepository;
 @Transactional(readOnly = true)
 public class TomasEmFaltaService {
 
-    public record Falta(Long utenteId, String utente, String quarto, Horario horario, String hora, String descricao) {}
+    public record Falta(Long planoId, Long utenteId, String utente, String quarto, Horario horario, String hora, String descricao) {}
 
     private final MedicacaoPlanoAuditoriaRepository auditoria;
     private final RegistoRepository registos;
@@ -57,6 +57,16 @@ public class TomasEmFaltaService {
     /** O dia de medicação anterior ao que está a decorrer (o último que já fechou). */
     public LocalDate ultimoDiaFechado() {
         return regras.diaDaMedicacao(clock.instant()).minusDays(1);
+    }
+
+    /** Quantas tomas desse dia foram registadas como recusadas ou não dadas. */
+    public long naoDadas(LocalDate dia) {
+        return registos.countByTipoAndDiaAndMotivoIsNotNullAndAnuladoFalse(pt.lar.models.TipoRegisto.TOMA, dia);
+    }
+
+    /** O dia de medicação que está a decorrer. */
+    public LocalDate diaAtual() {
+        return regras.diaDaMedicacao(clock.instant());
     }
 
     /** {@code utenteId} null = todos. No dia que está a decorrer só entram as que já estão em atraso. */
@@ -87,7 +97,7 @@ public class TomasEmFaltaService {
                 if (emVigor == null) return;
                 JsonNode n = ler(emVigor);
                 if (!n.path("ativo").asBoolean(true) || !horario.name().equals(n.path("horario").asText())) return;
-                faltas.add(new Falta(u.getId(), u.getNome(), u.getQuarto(), horario, fmt.hora(instante),
+                faltas.add(new Falta(planoId, u.getId(), u.getNome(), u.getQuarto(), horario, fmt.hora(instante),
                         n.path("medicamento").asText() + " " + n.path("dose").asText()));
             });
         });

@@ -6,10 +6,10 @@
 <main class="conteudo">
     <div th:replace="~{admin/layout :: mensagens}"></div>
 
-    <div class="alerta alerta-info" id="faltas-ontem" th:if="${faltasOntem > 0}" role="status">
-        <strong th:text="${faltasOntem == 1 ? '1 toma ficou sem registo' : faltasOntem + ' tomas ficaram sem registo'}">3 tomas ficaram sem registo</strong>
-        em <span th:text="${#temporals.format(diaFaltas, 'dd/MM')}">02/11</span>.
-        <a th:href="@{/admin/historico(dia=${diaFaltas},tipo='TOMA')}">Ver quais</a>
+    <div class="alerta alerta-info" th:each="a : ${avisosMedicacao}" role="status">
+        <strong th:text="${a.texto()}">3 tomas ficaram sem registo</strong>
+        em <span th:text="${#temporals.format(a.dia(), 'dd/MM')}">02/11</span>.
+        <a th:href="@{/admin/historico(dia=${a.dia()},tipo='TOMA')}">Ver quais</a>
     </div>
 
     <div class="barra">

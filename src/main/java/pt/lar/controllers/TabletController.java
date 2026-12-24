@@ -3,6 +3,8 @@ package pt.lar.controllers;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpSession;
 import org.springframework.http.HttpHeaders;
+import pt.lar.models.Registo;
+import pt.lar.models.MotivoToma;
 import org.springframework.http.ResponseEntity;
 import org.springframework.stereotype.Controller;
 import org.springframework.ui.Model;
@@ -120,7 +122,7 @@ public class TabletController {
     Object painelNota(@PathVariable Long id, @PathVariable Long registoId,
                       @RequestHeader(value = "HX-Request", required = false) String htmx, HttpSession http,
                       @RequestAttribute(name = FUNCIONARIA, required = false) Funcionario por, Model model) {
-        if (por == null && definicoes.exige(Exigencia.OCORRENCIA)) return pedirAcessoPara(id, htmx != null, "nota-" + registoId);
+        if (por == null && registos.notaExigeSessao(id, registoId)) return pedirAcessoPara(id, htmx != null, "nota-" + registoId);
         if (http.getAttribute(RASCUNHO) instanceof RascunhoNota r) {      // só serve uma vez, e só para esta nota
             http.removeAttribute(RASCUNHO);
             if (r.registoId().equals(registoId) && r.utenteId().equals(id)) model.addAttribute("rascunhoNota", r.texto());
@@ -306,6 +308,37 @@ public class TabletController {
         return resposta(id, Painel.MEDICACAO, m, por, model);
     }
 
+    /** «Não tomou»: escolher o motivo (que diz também se recusou ou se não foi dada). Só com sessão. */
+    @GetMapping("/tablet/utentes/{id}/tomas/{planoId}/nao-tomou")
+    Object painelNaoTomou(@PathVariable Long id, @PathVariable Long planoId,
+                          @RequestHeader(value = "HX-Request", required = false) String htmx,
+                          @RequestAttribute(name = FUNCIONARIA, required = false) Funcionario por, Model model) {
+        if (por == null) return pedirAcesso(id, htmx != null, Painel.MEDICACAO);
+        model.addAttribute("planoNaoTomou", registos.planoAtivo(id, planoId));
+        model.addAttribute("resultadosToma", pt.lar.models.ResultadoToma.values());
+        model.addAttribute("f", ficha.montar(id, Painel.NAO_TOMOU, null, null, FichaService.Aba.REGISTOS, true));
+        return htmx != null ? "tablet/ficha :: conteudo" : "tablet/ficha";
+    }
+
+    @PostMapping("/tablet/utentes/{id}/tomas/{planoId}/nao-tomou/{motivo}")
+    Object naoTomou(@PathVariable Long id, @PathVariable Long planoId, @PathVariable String motivo,
+                    @RequestAttribute(name = FUNCIONARIA, required = false) Funcionario por, Model model) {
+        MotivoToma m = MotivoToma.de(motivo).orElseThrow(() -> new ResponseStatusException(HttpStatus.BAD_REQUEST, "Motivo inválido"));
+        Resultado r = registos.tomaNaoDada(id, planoId, m, por);
+        Registo reg = r.registo();
+        String hora = fmt.hora(reg.getDataHora());
+        if (!r.novo()) {
+            return resposta(id, Painel.MEDICACAO, Mensagem.info(reg.getDescricao() + " já estava registado às " + hora + ": "
+                    + (reg.isTomaNaoDada() ? reg.getMotivo().texto().toLowerCase() : "dado") + "."), por, model);
+        }
+        Mensagem msg = Mensagem.ok("Registado: " + m.texto().toLowerCase() + " — " + reg.getDescricao(), reg, !m.isOutro(), Painel.MEDICACAO);
+        if (m.isOutro()) {                                   // «Outro motivo»: abre logo a nota para o explicar
+            model.addAttribute("f", ficha.montar(id, Painel.NOTA, msg, reg.getId(), FichaService.Aba.REGISTOS, true));
+            return "tablet/ficha :: conteudo";
+        }
+        return resposta(id, Painel.MEDICACAO, msg, por, model);
+    }
+
     /** Desfazer não exige sessão (como antes); sem sessão, o painel de medicação não volta a abrir. */
     @PostMapping("/tablet/utentes/{id}/registos/{registoId}/desfazer")
     Object desfazer(@PathVariable Long id, @PathVariable Long registoId,
@@ -366,7 +399,7 @@ public class TabletController {
 
     /** Painéis que pedem sessão: medicação sempre; queda e dor se as definições o exigirem. */
     private boolean exigeSessaoParaPainel(Painel p) {
-        return p == Painel.MEDICACAO || p == Painel.VIGILANCIA || ((p == Painel.QUEDA || p == Painel.DOR) && definicoes.exige(Exigencia.OCORRENCIA))
+        return p == Painel.MEDICACAO || p == Painel.NAO_TOMOU || p == Painel.VIGILANCIA || ((p == Painel.QUEDA || p == Painel.DOR) && definicoes.exige(Exigencia.OCORRENCIA))
                 || ((p == Painel.REFEICAO || p == Painel.HIDRATACAO) && definicoes.exige(Exigencia.REFEICAO));
     }
 

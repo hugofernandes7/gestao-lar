@@ -224,7 +224,7 @@
                     th:hx-get="@{${base} + '?painel=dor'}">
                 <th:block th:replace="~{tablet/icones :: ic('dor')}"/> <span>Dor / mal-estar</span>
             </button>
-            <button type="button" class="btn btn-acao" th:classappend="${f.painel().name() == 'MEDICACAO'} ? 'ativo'"
+            <button type="button" class="btn btn-acao" th:classappend="${f.painel().name() == 'MEDICACAO' or f.painel().name() == 'NAO_TOMOU'} ? 'ativo'"
                     th:hx-get="@{${base} + '?painel=medicacao'}">
                 <th:block th:replace="~{tablet/icones :: ic('medicacao')}"/> <span>Medicação</span>
             </button>
@@ -515,7 +515,7 @@
                     <div class="grupo" th:each="g : ${f.grupos()}">
                         <h3><span th:text="${g.horario().etiqueta}">Manhã</span> <small th:text="${g.hora()}">09:00</small></h3>
                         <div class="toma" th:each="t : ${g.linhas()}"
-                             th:classappend="${t.atraso()} ? 'toma-atraso' : (${t.dada()} ? 'toma-dada' : 'toma-pendente')">
+                             th:classappend="${t.atraso()} ? 'toma-atraso' : (${t.dada()} ? 'toma-dada' : (${t.naoTomou() != null} ? 'toma-nao' : 'toma-pendente'))">
                             <div class="toma-info">
                                 <strong th:text="${t.plano().medicamento}">Paracetamol</strong>
                                 <span th:text="${t.plano().dose}">1 g</span>
@@ -523,16 +523,33 @@
                             </div>
                             <div class="toma-estado">
                                 <span class="etiqueta-atraso" th:if="${t.atraso()}"><th:block th:replace="~{tablet/icones :: ic('relogio')}"/> Em atraso</span>
-                                <span class="pendente" th:if="${!t.dada() and !t.atraso()}"><th:block th:replace="~{tablet/icones :: ic('pendente')}"/> Por dar</span>
+                                <span class="pendente" th:if="${!t.dada() and !t.atraso() and t.naoTomou() == null}"><th:block th:replace="~{tablet/icones :: ic('pendente')}"/> Por dar</span>
                                 <span class="feito" th:if="${t.dada()}">
                                     <th:block th:replace="~{tablet/icones :: ic('ok')}"/> Dado às <span th:text="${t.horaDada()}">09:10</span>
                                 </span>
+                                <span class="nao-tomou" th:if="${t.naoTomou() != null}" th:text="${t.naoTomou() + ' às ' + t.horaDada()}">Recusou (não quis) às 09:10</span>
+                                <button type="button" class="btn btn-secundario btn-nao-tomou" th:if="${!t.dada() and t.naoTomou() == null}"
+                                        th:hx-get="@{${base} + '/tomas/' + ${t.plano().id} + '/nao-tomou'}">Não tomou</button>
                                 <button type="button" class="btn btn-dado" th:unless="${t.dada()}"
                                         th:hx-post="@{${base} + '/tomas/' + ${t.plano().id}}">Dado</button>
                             </div>
                         </div>
                     </div>
                     <p class="rodape-plano" th:text="${f.planoAtualizado()}">Plano atualizado em 01/10 por Enfermeira</p>
+                </div>
+
+                <!-- Painel: Não tomou → motivo (o motivo diz também se recusou ou se não foi dada) -->
+                <div class="painel painel-nao-tomou" th:if="${f.painel().name() == 'NAO_TOMOU' and planoNaoTomou != null}">
+                    <h2 th:text="${'Não tomou: ' + planoNaoTomou.descricao()}">Não tomou: Paracetamol 1 g</h2>
+                    <th:block th:each="r : ${resultadosToma}">
+                        <h3 th:text="${r.name() == 'RECUSOU' ? 'O utente recusou' : 'Não foi dada'}">O utente recusou</h3>
+                        <div class="opcoes opcoes-3">
+                            <button type="button" class="btn btn-opcao" th:each="m : ${r.motivos}"
+                                    th:hx-post="@{${base} + '/tomas/' + ${planoNaoTomou.id} + '/nao-tomou/' + ${m.name()}}"
+                                    th:text="${m.etiqueta}">Não quis</button>
+                        </div>
+                    </th:block>
+                    <button type="button" class="btn btn-secundario" th:hx-get="@{${base} + '?painel=medicacao'}">Voltar à medicação</button>
                 </div>
 
                 <!-- Hoje -->
@@ -545,7 +562,7 @@
                             <span class="hoje-texto">
                                 <span th:text="${h.texto()}">Banho</span>
                                 <em class="obs" th:if="${h.nota() != null}" th:text="${h.nota()}">nota</em>
-                                <!-- Quedas e dores: nota pode ser acrescentada/editada a qualquer momento -->
+                                <!-- Quedas, dores e tomas não dadas: a nota pode ser acrescentada/editada a qualquer momento -->
                                 <button type="button" class="btn btn-secundario btn-nota" th:if="${h.ocorrencia()}"
                                         th:hx-get="@{${base} + '/registos/' + ${h.registoId()} + '/nota'}">
                                     <th:block th:replace="~{tablet/icones :: ic('nota')}"/>

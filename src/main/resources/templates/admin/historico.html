@@ -31,13 +31,31 @@
         <h2 th:text="${'Medicação sem registo (' + faltas.size() + ')'}">Medicação sem registo (2)</h2>
         <p class="suave">Estava prescrita, passou a hora e ninguém registou. Pode não ter sido dada, ou ter sido dada sem registar.</p>
         <table class="tabela">
-            <thead><tr><th>Prevista</th><th>Quarto</th><th>Utente</th><th>Medicação</th></tr></thead>
+            <thead><tr><th>Prevista</th><th>Quarto</th><th>Utente</th><th>Medicação</th><th>O que aconteceu</th></tr></thead>
             <tbody>
             <tr th:each="x : ${faltas}">
                 <td th:text="${x.horario().etiqueta + ' · ' + x.hora()}">Deitar · 22:00</td>
                 <td th:text="${x.quarto()}">1</td>
                 <td th:text="${x.utente()}">Nome</td>
                 <td th:text="${x.descricao()}">Paracetamol 1 g</td>
+                <td>
+                    <form class="falta-form" th:action="@{/admin/historico/faltas}" method="post">
+                        <input type="hidden" name="utenteId" th:value="${x.utenteId()}">
+                        <input type="hidden" name="planoId" th:value="${x.planoId()}">
+                        <input type="hidden" name="dia" th:value="${dia}">
+                        <input type="hidden" name="utente" th:value="${utenteSel}" th:if="${utenteSel != null}">
+                        <input type="hidden" name="tipo" th:value="${tipoSel}" th:if="${tipoSel != null}">
+                        <select name="resultado" required th:aria-label="${'O que aconteceu: ' + x.descricao() + ', ' + x.utente()}">
+                            <option value="">Escolher…</option>
+                            <option value="DADA">Foi dada</option>
+                            <optgroup th:each="r : ${resultadosToma}" th:label="${r.etiqueta}">
+                                <option th:each="m : ${r.motivos}" th:value="${m.name()}" th:text="${m.etiqueta}">Não quis</option>
+                            </optgroup>
+                        </select>
+                        <input type="text" name="nota" maxlength="500" placeholder="Nota (opcional)" th:aria-label="${'Nota: ' + x.descricao() + ', ' + x.utente()}">
+                        <button type="submit" class="botao">Registar</button>
+                    </form>
+                </td>
             </tr>
             </tbody>
         </table>
