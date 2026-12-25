@@ -215,9 +215,13 @@ public class TabletController {
         try {
             var feita = vigilancia.registar(id, verificacaoId, new VigilanciaService.Respostas(c, dor, move), por);
             rascunhos.apagarVigilancia(http);
-            Mensagem m = new Mensagem(feita.registo().getDescricao() + " registada às " + fmt.hora(feita.registo().getDataHora()),
+            Mensagem m = new Mensagem(feita.registo().getDescricao() + " registada às " + fmt.hora(feita.registo().getDataHora())
+                    + (feita.outra() == null ? "" : " (" + feita.outra() + ", com outras respostas: ficaram guardadas as duas)"),
                     null, false, "nenhum", false);
             return resposta(id, Painel.NENHUM, m, por, model);      // com alerta, a ficha mostra «Avisar a enfermagem agora»
+        } catch (VigilanciaService.NaoPendenteException e) {
+            rascunhos.apagarVigilancia(http);
+            return resposta(id, Painel.NENHUM, Mensagem.info(e.getReason()), por, model);
         } catch (VigilanciaService.RespostasInvalidasException e) {
             FichaService.Ficha f = ficha.montar(id, Painel.VIGILANCIA, Mensagem.info("Responda às 3 perguntas antes de guardar."), null,
                     FichaService.Aba.REGISTOS, true);
@@ -354,7 +358,7 @@ public class TabletController {
         Mensagem m = r.novo()
                 ? Mensagem.ok(r.registo().getDescricao() + " — dado às " + fmt.hora(r.registo().getDataHora()),
                         r.registo(), false, Painel.MEDICACAO)
-                : Mensagem.info(r.registo().getDescricao() + " já estava dado às " + fmt.hora(r.registo().getDataHora()) + ".");
+                : Mensagem.info(r.registo().getDescricao() + " já estava dado " + fmt.quandoPorExtenso(r.registo()) + ".");
         return resposta(id, Painel.MEDICACAO, m, por, model);
     }
 
@@ -385,9 +389,8 @@ public class TabletController {
         if (desatualizado != null) return resposta(id, Painel.MEDICACAO, Mensagem.info(desatualizado), por, model);
         Resultado r = registos.tomaNaoDada(id, planoId, m, por);
         Registo reg = r.registo();
-        String hora = fmt.hora(reg.getDataHora());
         if (!r.novo()) {
-            return resposta(id, Painel.MEDICACAO, Mensagem.info(reg.getDescricao() + " já estava registado às " + hora + ": "
+            return resposta(id, Painel.MEDICACAO, Mensagem.info(reg.getDescricao() + " já estava registado " + fmt.quandoPorExtenso(reg) + ": "
                     + (reg.isTomaNaoDada() ? reg.getMotivo().texto().toLowerCase() : "dado") + "."), por, model);
         }
         Mensagem msg = Mensagem.ok("Registado: " + m.texto().toLowerCase() + " — " + reg.getDescricao(), reg, !m.isOutro(), Painel.MEDICACAO);
@@ -403,7 +406,7 @@ public class TabletController {
     Object desfazer(@PathVariable Long id, @PathVariable Long registoId,
                     @RequestParam(defaultValue = "nenhum") String painel,
                     @RequestAttribute(name = FUNCIONARIA, required = false) Funcionario por, Model model) {
-        Mensagem m = switch (registos.desfazerNoTablet(registoId, por)) {
+        Mensagem m = switch (registos.desfazerNoTablet(id, registoId, por)) {
             case DESFEITO -> Mensagem.info("Registo desfeito.");
             case JA_ANULADO -> Mensagem.info("Esse registo já tinha sido desfeito.");
             case FORA_DE_PRAZO -> Mensagem.info("Já não é possível desfazer aqui. Peça à enfermeira.");
@@ -421,13 +424,16 @@ public class TabletController {
                 @RequestParam(defaultValue = "") String nota,
                 @RequestHeader(value = "HX-Request", required = false) String htmx, HttpSession http,
                 @RequestAttribute(name = FUNCIONARIA, required = false) Funcionario por, Model model) {
+        boolean guardada;
         try {
-            registos.nota(id, registoId, nota, por);
+            guardada = registos.nota(id, registoId, nota, por);
         } catch (SessaoNecessariaException e) {      // a sessão acabou enquanto escrevia: o texto não se pode perder
             rascunhos.guardarNota(http, registoId, nota, registos.notaAtual(registoId));
             return pedirAcessoPara(id, htmx != null, "nota-" + registoId);
         }
-        Mensagem m = Mensagem.info(nota.isBlank() ? "Nota removida." : "Nota guardada.");
+        Mensagem m = Mensagem.info(guardada ? (nota.isBlank() ? "Nota removida." : "Nota guardada.")
+                : "A nota não ficou guardada: entretanto este registo foi anulado ou substituído."
+                        + (nota.isBlank() ? "" : " Tinha escrito: «" + nota.strip() + "»"));
         return resposta(id, Painel.NENHUM, m, por, model);
     }
 

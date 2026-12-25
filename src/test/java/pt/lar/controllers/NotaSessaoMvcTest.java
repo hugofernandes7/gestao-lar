@@ -29,6 +29,7 @@ class NotaSessaoMvcTest extends BaseIntegracaoTest {
     @Autowired MockMvc mvc;
     @Autowired RegistoService servico;
     @Autowired HistoricoService historico;
+    @Autowired org.springframework.transaction.PlatformTransactionManager transacoes;
 
     private Registo queda;
     private String nota;
@@ -102,6 +103,64 @@ class NotaSessaoMvcTest extends BaseIntegracaoTest {
         definicoesService.guardar(false, true, 2, null);
         mvc.perform(post(nota).param("nota", "sem pin").header("HX-Request", "true")).andExpect(status().isOk());
         assertThat(guardada()).isEqualTo("sem pin");
+    }
+
+    private String gravar(MockHttpSession s, String texto) throws Exception {
+        return mvc.perform(post(nota).session(s).param("nota", texto).header("HX-Request", "true")).andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8);
+    }
+
+    @Test
+    void seORegistoFoiAnuladoEntretantoDizQueANotaNaoFicouGuardadaEDevolveOTexto() throws Exception {
+        MockHttpSession s = new MockHttpSession();
+        entrar(s, 1, "1111");
+        servico.anularNoAdmin(queda.getId(), null);
+        assertThat(gravar(s, "bateu com a <cabeça>")).doesNotContain("Nota guardada")
+                .contains("A nota não ficou guardada", "«bateu com a &lt;cabeça&gt;»");
+        assertThat(gravar(s, "")).doesNotContain("Nota removida").contains("A nota não ficou guardada");
+        assertThat(guardada()).isEqualTo("original");
+    }
+
+    @Test
+    void anularENotarAoMesmoTempoNaoRepoeORegisto() throws Exception {
+        var tx = new org.springframework.transaction.support.TransactionTemplate(transacoes);
+        var pool = java.util.concurrent.Executors.newSingleThreadExecutor();
+        Funcionario ana = funcionarios.findByNumero(1).orElseThrow();
+        var escrita = tx.execute(e -> {
+            servico.anularNoAdmin(queda.getId(), null);
+            registos.flush();                                   // anulada, mas ainda não confirmada na base de dados
+            var f = pool.submit(() -> servico.nota(queda.getUtente().getId(), queda.getId(), "tarde de mais", ana));
+            esperar(400);
+            return f;
+        });
+        escrita.get(10, java.util.concurrent.TimeUnit.SECONDS);
+        pool.shutdown();
+        assertThat(registos.findById(queda.getId()).orElseThrow().isAnulado()).isTrue();
+        assertThat(guardada()).isEqualTo("original");
+    }
+
+    private static void esperar(long ms) {
+        try {
+            Thread.sleep(ms);
+        } catch (InterruptedException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
+    @Test
+    void cadaRegistoTemOSeuRascunho() throws Exception {
+        Registo outra = servico.dor(queda.getUtente().getId(), "CABECA", funcionarios.findByNumero(1).orElseThrow()).registo();
+        String notaDaOutra = nota.replace("/registos/" + queda.getId() + "/", "/registos/" + outra.getId() + "/");
+        MockHttpSession s = new MockHttpSession();
+        entrar(s, 1, "1111");
+        relogio.avancar(Duration.ofMinutes(3));
+        mvc.perform(post(nota).session(s).param("nota", "texto da queda").header("HX-Request", "true"));
+        mvc.perform(post(notaDaOutra).session(s).param("nota", "texto da dor").header("HX-Request", "true"));
+
+        entrar(s, 1, "1111");
+        assertThat(mvc.perform(get(notaDaOutra).session(s)).andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8))
+                .contains("texto da dor").doesNotContain("texto da queda");
+        assertThat(abrir(s)).contains("texto da queda");
     }
 
     @Test

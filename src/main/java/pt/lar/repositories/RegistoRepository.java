@@ -1,15 +1,22 @@
 package pt.lar.repositories;
 
+import jakarta.persistence.LockModeType;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.List;
 import java.util.Optional;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
 import pt.lar.models.Registo;
 import pt.lar.models.TipoRegisto;
 
 public interface RegistoRepository extends JpaRepository<Registo, Long> {
+
+    /** Para o alterar: a anulação, a nota e a substituição do mesmo registo nunca se atropelam. */
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select r from Registo r where r.id = :id")
+    Optional<Registo> bloquear(Long id);
 
     List<Registo> findByUtenteIdAndDiaAndAnuladoFalseOrderByDataHoraAsc(Long utenteId, LocalDate dia);
 

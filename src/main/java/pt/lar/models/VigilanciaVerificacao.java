@@ -61,6 +61,11 @@ public class VigilanciaVerificacao {
         this.alertaVistoPor = por;
     }
 
+    /** A mesma verificação, para outras respostas: as que já lá estão nunca se reescrevem. */
+    public VigilanciaVerificacao outraVez() {
+        return new VigilanciaVerificacao(plano, ordem, previstaEm);
+    }
+
     /** Feita e o registo não foi anulado no admin. */
     public boolean isFeita() { return feitaEm != null && registo != null && !registo.isAnulado(); }
 

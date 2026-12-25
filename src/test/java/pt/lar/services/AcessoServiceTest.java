@@ -224,6 +224,27 @@ class AcessoServiceTest extends BaseIntegracaoTest {
         assertThat(tentar("1", "1111")).isEqualTo(Estado.OK);
     }
 
+    @Test
+    void dezPinsAoMesmoTempoNaoPassamDosCinco() throws Exception {
+        var pool = java.util.concurrent.Executors.newFixedThreadPool(10);
+        var partida = new java.util.concurrent.CountDownLatch(1);
+        var respostas = new java.util.ArrayList<java.util.concurrent.Future<Estado>>();
+        for (int i = 0; i < 10; i++) {
+            respostas.add(pool.submit(() -> {
+                partida.await();
+                return tentar("1", "9999");
+            }));
+        }
+        partida.countDown();
+        var estados = new java.util.ArrayList<Estado>();
+        for (var r : respostas) estados.add(r.get());
+        pool.shutdown();
+
+        assertThat(estados).filteredOn(e -> e == Estado.INCORRETO).hasSize(5);
+        assertThat(estados).filteredOn(e -> e == Estado.BLOQUEADO).hasSize(5);
+        assertThat(bloqueios.count()).isEqualTo(1);
+    }
+
     // ---- Uniformidade (sem enumeração) ----------------------------------------------------
 
     @Test

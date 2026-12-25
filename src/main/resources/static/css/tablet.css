@@ -184,6 +184,8 @@ textarea::placeholder { color: var(--cinza); opacity: 1; }
 .pendente { display: inline-flex; align-items: center; gap: .3rem; color: var(--cinza); font-size: .95rem; }
 .pendente .ic { width: 1.1rem; height: 1.1rem; }
 .feito { display: inline-flex; align-items: center; gap: .3rem; color: var(--verde); font-weight: 700; font-size: 1.05rem; }
+/* já registada: o texto pode ser comprido («Não dada (não consegue engolir) · prevista às 09:00») e parte em duas linhas */
+.toma-dada .toma-estado, .toma-nao .toma-estado { flex: 0 1 auto; min-width: 0; }
 .toma-nao { background: #eef1f5; border-left-color: #55606e; }
 .nao-tomou { color: #2f3a47; font-weight: 700; font-size: 1.05rem; text-align: right; }
 .btn-nao-tomou { min-height: 3.5rem; border-radius: 16px; }

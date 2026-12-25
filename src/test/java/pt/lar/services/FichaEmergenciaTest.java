@@ -138,7 +138,7 @@ class FichaEmergenciaTest extends BaseIntegracaoTest {
         var queda = registoService.queda(maria.getId(), true, ana).registo();
         registoService.nota(maria.getId(), queda.getId(), "Bateu com a cabeça", ana);
         var dor = registoService.dor(maria.getId(), "PEITO", ana).registo();
-        registoService.desfazerNoTablet(dor.getId(), ana);                   // anulada: não entra
+        registoService.desfazerNoTablet(dor.getUtente().getId(), dor.getId(), ana);                   // anulada: não entra
 
         var f = fichaEmergencia.montar(maria.getId(), "Teste");
         assertThat(f.ocorrencias()).hasSize(1);

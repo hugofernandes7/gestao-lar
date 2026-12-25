@@ -219,7 +219,8 @@ Se usares outra rede, é o IPv4 do adaptador ligado a essa rede.
 - Depois de cada registo aparece a confirmação e o botão **Desfazer** durante 10 s (sem perguntas "tem a
   certeza?"). Desfazer marca o registo como anulado; deixa de contar para os indicadores.
 - **Notas:** em quedas e dores, o botão **Nota** na secção **Hoje** permite acrescentar ou editar a nota a
-  qualquer momento (também aparece logo a seguir ao registo).
+  qualquer momento (também aparece logo a seguir ao registo). Se entretanto o registo foi anulado ou substituído, o
+  tablet diz que a nota não ficou guardada e mostra o texto escrito.
 - A ficha volta sozinha à grelha após 60 s sem toques.
 - **Bloco "Atenção"** (no topo da ficha, sempre visível, sem PIN): alergias, mobilidade (e transferência com
   1 ou 2 pessoas), risco de queda (Baixo / Médio / Alto), alimentação (textura, dieta, ajuda a comer),
@@ -259,7 +260,8 @@ Se usares outra rede, é o IPv4 do adaptador ligado a essa rede.
     qualquer pessoa. Um registo sem autor, num tipo que passou a exigir sessão, só se anula no `/admin`.
   - **Bloqueios:** 5 PINs errados bloqueiam esse número durante 5 min; 20 falhas seguidas no tablet (qualquer
     número) bloqueiam o acesso por PIN durante 15 min. A mensagem de bloqueio é igual para números que existem e
-    que não existem. Tudo fica na base de dados (sobrevive a reinícios).
+    que não existem. Tudo fica na base de dados (sobrevive a reinícios). As tentativas avaliam-se uma de cada vez, para
+    pedidos em paralelo não passarem do limite.
 
 ### Gestão (`/admin`)
 - **Utentes:** criar, editar (inclui os dados da ficha de emergência: data de nascimento, sexo, n.º SNS, contacto, médico, informação livre), botão «Ficha de emergência (PDF)», desativar/reativar (os desativados aparecem a cinzento, com etiqueta
@@ -312,7 +314,8 @@ Se usares outra rede, é o IPv4 do adaptador ligado a essa rede.
 - **Histórico:** filtra por utente e dia; mostra banhos, ocorrências e tomas, com a coluna **Quem** (nome e número
   da funcionária que tinha sessão ao registar; «—» se não havia). Registos anulados aparecem
   **riscados**, com quem anulou e quando ("Tablet (sem identificação)" quando foi o "Desfazer" do tablet).
-  Aqui é possível **anular** qualquer registo, sem limite de tempo.
+  Aqui é possível **anular** qualquer registo, sem limite de tempo. Entre a meia-noite e as 05:00 abre no dia da noite
+  que está a decorrer (o da medicação), com uma ligação para o dia de hoje, onde estão as quedas e os outros registos.
   - **Histórico de notas:** cada vez que a nota de uma queda/dor é acrescentada, editada ou removida, guarda-se
     uma versão com a hora (`registo_nota_historico`). No histórico, "Versões da nota (n)" mostra todas, da mais
     antiga à mais recente, incluindo "(nota removida)" e também nas ocorrências anuladas.
@@ -327,25 +330,27 @@ Se usares outra rede, é o IPv4 do adaptador ligado a essa rede.
   histórico desse dia, que as lista (horário, quarto, utente, medicamento). No tablet, o painel
   de Medicação do utente (com PIN) mostra no topo «Sem registo em 03/11 — avisar a enfermagem» e quais. No histórico,
   a enfermagem trata cada uma: *Foi dada*, *Recusou* ou *Não dada* com motivo, e nota opcional. Fica com a hora prevista
-  («prevista»), quem a registou e quando.
+  («prevista»), quem a registou (também na nota) e quando; o tablet diz «registado depois pela gestão».
 
 ### Regras de negócio
 | Regra | Detalhe |
 |---|---|
 | Banho | no máximo 1 registo ativo por utente por dia |
 | Toma | no máximo 1 registo ativo por linha de plano (medicamento + horário) por dia |
-| Atraso | agora **>** horário + 60 min e sem toma ativa hoje; uma linha criada (ou com horário mudado) depois do horário de hoje não conta como atraso |
+| Atraso | agora **>** horário + 60 min e sem toma ativa hoje; uma linha criada (ou com horário mudado) depois do horário de hoje não conta como atraso; mudar o horário e voltar atrás não apaga um atraso |
 | Dia de medicação, refeições e hidratação | começa às 05:00 (`lar.medicacao.inicio-dia`), não à meia-noite: a toma das 22:00 dada às 00:10, ou a ceia registada às 00:20, contam para a véspera. Tem de ser antes do primeiro horário (senão a aplicação não arranca). A V17 passou para a véspera as tomas do jantar e do deitar registadas de madrugada antes desta regra, exceto se a véspera já tinha registo |
 | Ecrã desatualizado | «Dado» e «Não tomou» só gravam se o dia de medicação e a linha do plano forem os que estavam no ecrã; se mudaram, nada fica registado e a lista volta atualizada |
 | Medicação sem registo | toma prescrita à hora prevista (segundo as versões do plano), sem registo ativo passada a tolerância. Fica visível no dia respetivo do histórico; os períodos em que o utente esteve desativado não contam, nem para o «Em atraso» (o painel de Medicação avisa que estava fora a essa hora). Se a hora do mesmo medicamento mudar nesse dia, só conta a hora nova |
 | Ocorrência recente | queda ou dor com menos de 48 h (limite inclusivo) |
 | Anulados | não contam para nenhum indicador |
-| Desfazer no tablet | só nos primeiros 60 s (o botão fica visível 10 s) |
+| Desfazer no tablet | só nos primeiros 60 s (o botão fica visível 10 s) e só na ficha do próprio utente |
+| Utente desativado | no tablet nada se regista, altera nem desfaz, mesmo com a ficha já aberta: o ecrã diz que nada ficou guardado |
+| «Dado» e «Não tomou» ao mesmo tempo | em dois tablets, fica «Dado» e a recusa fica no histórico como substituída |
 | Refeição | 1 registo ativo por utente, dia e tipo de refeição (índice único parcial); substituir anula o anterior |
 | Hidratação | 1 registo ativo por utente, dia e momento (manhã, tarde, noite; índice único parcial); nível 0–3 (0 Nada, 1 Pouco, 2 Razoável, 3 Bem); substituir anula o anterior |
 | Peso | 20–250 kg, 1 casa decimal; alerta se a perda > 5 % nos últimos 30 dias (`lar.peso`) |
 | Exige sessão | `lar.registo.exige-sessao` (ou Definições): ocorrência, toma, **refeição (por defeito não)** e **peso (por defeito sim)**; aplicado em `RegistoService` |
-| Vigilância | 4 verificações por queda (+1/4/8/24 h); atraso = hora prevista + 30 min (estrito); exige sempre sessão de PIN; respostas obrigatórias |
+| Vigilância | 4 verificações por queda (+1/4/8/24 h); atraso = hora prevista + 30 min (estrito); exige sempre sessão de PIN; respostas obrigatórias. As respostas nunca se reescrevem: refazer uma anulada mantém a anterior no histórico; se duas pessoas respondem à mesma, respostas iguais ficam uma vez e diferentes ficam as duas (o alerta também) |
 | Notas de quedas e dores | seguem a exigência de sessão das ocorrências; cada versão guarda quem a escreveu. Se a sessão acabar a meio, o texto volta a aparecer depois do PIN, por guardar, só a quem o escreveu; se outra pessoa mudou a nota entretanto, aparece à parte |
 | Dia | dia civil em `Europe/Lisbon` (exceto medicação, refeições e hidratação) |
 
@@ -405,7 +410,7 @@ nessa altura; depois funciona offline. Para correr só os testes sem interface: 
 | `AcessibilidadeUiTest` | **axe-core** (WCAG 2.0/2.1 A e AA, incluindo contraste) em todos os ecrãs do tablet e do admin, incluindo «Atenção», «Sobre mim», o acesso (número, PIN, erro, «Olá»), a barra com sessão e as páginas de funcionárias e acessos |
 | `AspetoUiTest` | grelha 5×3 sem scroll, nomes longos em 2 linhas sem corte e ≥ 21 px, foto do cartão grande, botões ≥ 2 cm |
 | `FuncionarioServiceTest` | números (1–9999, único, nunca reutilizado, próximo = máximo + 1 incluindo desativadas), PIN de 4 dígitos em BCrypt, gerar / repor / desativar |
-| `AcessoServiceTest` | PIN certo e errado, bloqueio por número (5 falhas, 5 min), bloqueio global (20 falhas, 15 min), contagem desde o último sucesso / fim do bloqueio, números inexistentes tratados como os que existem |
+| `AcessoServiceTest` | PIN certo e errado, bloqueio por número (5 falhas, 5 min), bloqueio global (20 falhas, 15 min), contagem desde o último sucesso / fim do bloqueio, dez PINs em paralelo, números inexistentes tratados como os que existem |
 | `AcessoMvcTest` | mensagem idêntica para número inexistente e PIN errado (e para bloqueios), expiração aos 2 min com o relógio simulado, o refresco da grelha não renova, medicação só com sessão (HX-Redirect), `realizado_por`, nenhum nome de medicamento no tablet sem sessão |
 | `AdminFuncionarioTest` | gestão das funcionárias, PIN mostrado uma só vez, `/admin/acessos`, coluna «Quem» do histórico |
 | `DefinicoesServiceTest` | valores do yml por defeito, o guardado prevalece, «toma» desligada sem efeito, auditoria (quem, anterior → novo), validação 1–60 min |
@@ -425,14 +430,17 @@ nessa altura; depois funciona offline. Para correr só os testes sem interface: 
 | `RefeicaoPesoUiTest` | **grelha 3×2 visível sem scroll nas 15 fichas, botões ≥ 2 cm, contagem de toques por fluxo (refeição 2, trocar 3, substituir 3, peso 2)**, teclado do peso, alertas, desfazer |
 | `TomasEmFaltaTest` | toma depois da meia-noite conta para a véspera e não ocupa a da noite seguinte; tomas sem registo visíveis nos dias seguintes, com mudanças de plano, anulações e utente desativado; avisos no admin e no tablet |
 | `TomasAntigasDeMadrugadaTest` | V17 aplicada a uma base na V16 com dados: noites seguidas, véspera já ocupada, casos ambíguos, hora de verão, hora configurada |
-| `TomaNaoDadaTest` | recusou / não dada com motivo: sem atraso nem falta, dar depois e desfazer, nunca aparece como dada (Hoje, histórico, ficha de emergência), notas só com PIN, tratar faltas no admin, restrições da BD |
-| `MudancaDePlanoTest` | trocar o medicamento, a dose ou o horário com tomas já registadas; ecrã aberto antes das 05:00 ou antes de a enfermagem mudar o plano; avisos de alergia no admin |
-| `NotaSessaoMvcTest` | notas só com PIN, autor de cada versão, rascunho recuperado se a sessão acabar a meio |
-| `VigilanciaServiceTest` | os 4 pontos nascem com a queda, intervalos da configuração, atraso aos 30 min (29:59 / 30:00 / 30:01), anular a queda cancela as pendentes, respostas obrigatórias, alerta, PIN obrigatório, descrição do histórico |
+| `TomaNaoDadaTest` | recusou / não dada com motivo: sem atraso nem falta, dar depois e desfazer, nunca aparece como dada (Hoje, histórico, ficha de emergência), notas só com PIN, «Dado» e «Não tomou» no mesmo instante, tratar faltas no admin (e o que o tablet mostra depois), restrições da BD |
+| `MudancaDePlanoTest` | trocar o medicamento, a dose ou o horário com tomas já registadas; mudar o horário e voltar atrás; ecrã aberto antes das 05:00 ou antes de a enfermagem mudar o plano; avisos de alergia no admin |
+| `NotaSessaoMvcTest` | notas só com PIN, autor de cada versão, rascunho recuperado se a sessão acabar a meio (um por registo), registo anulado enquanto se escreve |
+| `VigilanciaServiceTest` | os 4 pontos nascem com a queda, intervalos da configuração, atraso aos 30 min (29:59 / 30:00 / 30:01), anular a queda cancela as pendentes, respostas obrigatórias, alerta, PIN obrigatório, descrição do histórico, refazer uma anulada, duas pessoas ao mesmo tempo, verificações de dias anteriores |
+| `UtenteCertoMvcTest` | utente desativado com a ficha aberta (toma, vigilância, nota, desfazer) e registo de outro utente: 404 e nada gravado |
+| `HistoricoDeMadrugadaTest` | dia em que o histórico abre entre as 00:00 e as 05:00 |
+| `AtualizarVersaoAntigaTest` | atualizar uma base na V7 com um aviso de 200 caracteres; autor das notas da gestão (V18) |
 | `VigilanciaMvcTest` | aviso sem PIN, «Fazer» pede PIN e volta ao painel, perguntas sem nada preenchido, resposta incompleta não grava, bloco de alerta, selo na grelha, histórico e filtro no admin |
 | `VigilanciaUiTest` | **Fazer → 3 respostas → Guardar = 5 toques**, Guardar só com as 3, botões ≥ 2 cm, alerta, selo laranja com ícone, queda anulada tira o aviso |
 
-Total: **596 testes** (mais 7, `CapturasEsteticasTest`, que só correm com `-Dcapturas=true`). Os de interface demoram
+Total: **622 testes** (mais 7, `CapturasEsteticasTest`, que só correm com `-Dcapturas=true`). Os de interface demoram
 cerca de 3 minutos porque esperam temporizadores reais de 10 s e 60 s.
 O `axe.min.js` está em `src/test/resources/axe/` e só é usado nos testes (a aplicação não tem dependências externas).
 
@@ -448,7 +456,7 @@ src/main/java/pt/lar/
   repositories/  Spring Data JPA
   services/      Regras, RegistoService, GrelhaService, FichaService, PlanoService, …
 src/main/resources/
-  db/migration/  V1__schema.sql, V2__fotos_e_historico_de_notas.sql, V3__perfil_de_atencao.sql, V4__funcionarios_e_acesso_por_pin.sql, V5__definicoes.sql, V6__banho_nunca_exige_sessao.sql, V7__condicoes_e_saude.sql, V8__catalogo_editavel_e_validacao_de_protocolos.sql, V9__refeicoes_e_peso.sql, V10__substituicao_de_refeicao.sql, V11__vigilancia_pos_queda.sql, V12__hidratacao.sql, V13__ficha_de_emergencia.sql, V14__notas_com_autor_e_inatividade.sql, V15__toma_recusada_ou_nao_dada.sql, V16__alerta_de_vigilancia_por_confirmar_e_linha_substituida.sql, V17__tomas_antigas_de_madrugada_na_vespera.sql (Flyway)
+  db/migration/  V1__schema.sql, V2__fotos_e_historico_de_notas.sql, V3__perfil_de_atencao.sql, V4__funcionarios_e_acesso_por_pin.sql, V5__definicoes.sql, V6__banho_nunca_exige_sessao.sql, V7__condicoes_e_saude.sql, V8__catalogo_editavel_e_validacao_de_protocolos.sql, V9__refeicoes_e_peso.sql, V10__substituicao_de_refeicao.sql, V11__vigilancia_pos_queda.sql, V12__hidratacao.sql, V13__ficha_de_emergencia.sql, V14__notas_com_autor_e_inatividade.sql, V15__toma_recusada_ou_nao_dada.sql, V16__alerta_de_vigilancia_por_confirmar_e_linha_substituida.sql, V17__tomas_antigas_de_madrugada_na_vespera.sql, V18__respostas_e_autores_que_se_perdiam.sql; beforeMigrate.sql corre antes de cada migração (Flyway)
   fontes-pdf/    Liberation Sans (OFL), embebida na ficha de emergência
   templates/     tablet/*, admin/*  (Thymeleaf)
   static/        css/, fonts/ (Atkinson Hyperlegible), js/htmx.min.js (local), manifest.json, icons/

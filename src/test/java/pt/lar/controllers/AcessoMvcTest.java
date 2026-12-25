@@ -64,6 +64,14 @@ class AcessoMvcTest extends BaseIntegracaoTest {
                 : registos.findById(r.getId()).orElseThrow().getRealizadoPor().getId();
     }
 
+    @Test
+    void depoisDoPinVoltaAoPainelDeOndeVeio() throws Exception {
+        for (String painel : new String[] {"queda", "dor", "medicacao", "refeicao", "hidratacao"}) {
+            assertThat(corpo(post("/tablet/acesso").param("numero", "1").param("pin", "1111").param("utente", "" + maria.getId())
+                    .param("painel", painel))).contains("href=\"" + ficha() + "?painel=" + painel + "\"");
+        }
+    }
+
     // ---- Ecrã de acesso -----------------------------------------------------------------
 
     @Test

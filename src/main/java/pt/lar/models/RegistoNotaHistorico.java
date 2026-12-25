@@ -28,6 +28,10 @@ public class RegistoNotaHistorico {
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "alterado_por")
     private Funcionario alteradoPor;
+    /** Nota escrita na gestão, ao tratar uma toma sem registo. */
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "alterado_por_gestao")
+    private UtilizadorGestao alteradoPorGestao;
 
     protected RegistoNotaHistorico() {}
 
@@ -38,9 +42,16 @@ public class RegistoNotaHistorico {
         this.alteradoPor = alteradoPor;
     }
 
+    public static RegistoNotaHistorico daGestao(Registo registo, String nota, Instant alteradoEm, UtilizadorGestao por) {
+        RegistoNotaHistorico h = new RegistoNotaHistorico(registo, nota, alteradoEm, null);
+        h.alteradoPorGestao = por;
+        return h;
+    }
+
     public Long getId() { return id; }
     public Registo getRegisto() { return registo; }
     public String getNota() { return nota; }
     public Instant getAlteradoEm() { return alteradoEm; }
     public Funcionario getAlteradoPor() { return alteradoPor; }
+    public UtilizadorGestao getAlteradoPorGestao() { return alteradoPorGestao; }
 }

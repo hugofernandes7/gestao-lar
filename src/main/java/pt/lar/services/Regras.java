@@ -8,6 +8,7 @@ import org.springframework.stereotype.Component;
 import pt.lar.config.LarProperties;
 import pt.lar.models.Horario;
 import pt.lar.models.MedicacaoPlano;
+import pt.lar.models.TipoRegisto;
 
 /** Regras de negócio puras (sem acesso a base de dados), fáceis de testar com um Clock fixo. */
 @Component
@@ -35,9 +36,19 @@ public class Regras {
         return deMadrugada(instante) ? dia.minusDays(1) : dia;
     }
 
+    /** Hora a que começa o dia de medicação, refeições e hidratação. */
+    public java.time.LocalTime inicioDoDia() {
+        return props.medicacao().inicioDia();
+    }
+
     /** Depois da meia-noite, mas ainda na noite da véspera. */
     public boolean deMadrugada(Instant instante) {
         return instante.atZone(clock.getZone()).toLocalTime().isBefore(props.medicacao().inicioDia());
+    }
+
+    /** O dia que está a decorrer para este tipo de registo ({@code null} = todos: o dia de medicação). */
+    public LocalDate diaAtual(TipoRegisto tipo) {
+        return tipo == null || tipo.isDoDiaDeMedicacao() ? diaDaMedicacao(clock.instant()) : hoje();
     }
 
     /** Já passou a tolerância de atraso desta toma. */

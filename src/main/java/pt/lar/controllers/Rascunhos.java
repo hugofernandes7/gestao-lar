@@ -35,7 +35,7 @@ class Rascunhos {
         }
     }
 
-    private static final String NOTA = "lar.nota.rascunho";
+    private static final String NOTA = "lar.nota.rascunho.";        // um por registo
     private static final String VIGILANCIA = "lar.vigilancia.rascunho";
 
     private final Clock clock;
@@ -45,15 +45,15 @@ class Rascunhos {
     }
 
     void guardarNota(HttpSession http, Long registoId, String texto, String notaAnterior) {
-        http.setAttribute(NOTA, new Nota(SessaoService.ultimaFuncionaria(http), registoId, texto, notaAnterior));
+        http.setAttribute(NOTA + registoId, new Nota(SessaoService.ultimaFuncionaria(http), registoId, texto, notaAnterior));
     }
 
-    /** Só serve uma vez. Se for de outra nota ou de outra funcionária, fica à espera. */
+    /** Só serve uma vez. Se for de outra funcionária, fica à espera. */
     Optional<Nota> tirarNota(HttpSession http, Long registoId, Funcionario por) {
-        if (http == null || !(http.getAttribute(NOTA) instanceof Nota n) || !n.registoId().equals(registoId) || !da(n.autoraId(), por)) {
+        if (http == null || !(http.getAttribute(NOTA + registoId) instanceof Nota n) || !da(n.autoraId(), por)) {
             return Optional.empty();
         }
-        http.removeAttribute(NOTA);
+        http.removeAttribute(NOTA + registoId);
         return Optional.of(n);
     }
 

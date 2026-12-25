@@ -7,6 +7,7 @@ import java.time.format.DateTimeFormatter;
 import java.util.Locale;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
+import pt.lar.models.Registo;
 
 /** Formatação PT-PT para os templates (usado como {@code @fmt}). */
 @Component("fmt")
@@ -41,6 +42,16 @@ public class Formatos {
 
     public String dataHora(Instant i) {
         return i == null ? "" : DATA_COMPLETA.format(i.atZone(clock.getZone()));
+    }
+
+    /** Quando foi uma toma: "às 09:10"; se a gestão a registou depois, só se sabe a hora prevista. */
+    public String quando(Registo r) {
+        return (r.getRegistadoEm() == null ? "às " : "· prevista às ") + hora(r.getDataHora());
+    }
+
+    /** Como {@link #quando}, para o meio de uma frase. */
+    public String quandoPorExtenso(Registo r) {
+        return r.getRegistadoEm() == null ? quando(r) : "(prevista às " + hora(r.getDataHora()) + ", registado depois pela gestão)";
     }
 
     /** "Terça-feira, 3 de novembro" */

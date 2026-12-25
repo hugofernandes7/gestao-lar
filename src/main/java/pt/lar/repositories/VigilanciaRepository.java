@@ -8,17 +8,23 @@ import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
 import pt.lar.models.VigilanciaVerificacao;
 
-/** Verificações pós-queda (o plano chega-se pela verificação). Pendente = não feita, ou feita mas com o registo anulado. */
+/**
+ * Verificações pós-queda (o plano chega-se pela verificação). A mesma verificação (plano e ordem) pode ter várias linhas:
+ * refeita depois de anulada, ou respondida por duas pessoas. Pendente = nenhuma delas tem um registo válido.
+ */
 public interface VigilanciaRepository extends JpaRepository<VigilanciaVerificacao, Long> {
 
+    String PENDENTE = "(r is null or r.anulado = true) and not exists (select 1 from VigilanciaVerificacao o join o.registo f "
+            + "where o.plano = p and o.ordem = v.ordem and f.anulado = false) ";
+
     @Query("select v from VigilanciaVerificacao v join fetch v.plano p left join v.registo r "
-            + "where p.utente.id = :utenteId and p.cancelado = false and (r is null or r.anulado = true) "
+            + "where p.utente.id = :utenteId and p.cancelado = false and " + PENDENTE
             + "order by v.previstaEm asc, v.ordem asc")
     List<VigilanciaVerificacao> pendentesDoUtente(Long utenteId);
 
     /** Utentes (ativos) com alguma verificação pendente prevista antes de {@code limite} (= agora − tolerância). */
     @Query("select distinct p.utente.id from VigilanciaVerificacao v join v.plano p left join v.registo r "
-            + "where p.cancelado = false and p.utente.ativo = true and v.previstaEm < :limite and (r is null or r.anulado = true)")
+            + "where p.cancelado = false and p.utente.ativo = true and v.previstaEm < :limite and " + PENDENTE)
     List<Long> utentesEmAtraso(Instant limite);
 
     /** Alertas que ninguém confirmou ainda, do mais recente para o mais antigo (sem registos nem quedas anulados). */
@@ -34,13 +40,16 @@ public interface VigilanciaRepository extends JpaRepository<VigilanciaVerificaca
     @Query("select v from VigilanciaVerificacao v join fetch v.plano p where p.queda.id = :quedaId order by v.ordem")
     List<VigilanciaVerificacao> daQueda(Long quedaId);
 
-    long countByPlanoId(Long planoId);
+    /** Quantas verificações tem o plano («1 de 4»). */
+    @Query("select count(distinct v.ordem) from VigilanciaVerificacao v where v.plano.id = :planoId")
+    long totalDoPlano(Long planoId);
 
     @Query("select v from VigilanciaVerificacao v join fetch v.plano where v.registo.id in :registoIds")
     List<VigilanciaVerificacao> dosRegistos(Collection<Long> registoIds);
 
-    @Query("select v from VigilanciaVerificacao v join fetch v.plano p where p.id = :planoId order by v.ordem")
-    List<VigilanciaVerificacao> doPlano(Long planoId);
+    @Query("select v from VigilanciaVerificacao v join fetch v.plano p join fetch v.registo r left join fetch r.realizadoPor "
+            + "where p.id = :planoId and v.ordem = :ordem and r.anulado = false order by v.feitaEm, v.id")
+    List<VigilanciaVerificacao> jaFeitas(Long planoId, int ordem);
 
     @Query("select v from VigilanciaVerificacao v join fetch v.plano p where v.id = :id")
     Optional<VigilanciaVerificacao> comPlano(Long id);

@@ -56,6 +56,19 @@ class FichaUiTest extends BaseUiTest {
         assertThat(pagina).hasURL(Pattern.compile(".*/tablet$"));
     }
 
+    @Test
+    void seOUtenteFoiDesativadoComAFichaAbertaDizQueNadaFicouGuardado() {
+        Utente u = utente("Maria da Conceição Ferreira");
+        pagina.navigate(url("/tablet/utentes/" + u.getId()));
+        u.setAtivo(false);
+        utentes.saveAndFlush(u);
+
+        tocar(botao("Banho"));
+        assertThat(pagina.locator("#erro-ligacao")).hasText("Nada ficou guardado: este utente já não está disponível. Volte à grelha.");
+        erroEsperado("404");
+        org.assertj.core.api.Assertions.assertThat(registos.count()).isZero();
+    }
+
     // ---- queda → adicionar nota → guardar ---------------------------------------------------
 
     @Test

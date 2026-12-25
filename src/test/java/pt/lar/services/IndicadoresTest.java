@@ -92,7 +92,7 @@ class IndicadoresTest extends BaseIntegracaoTest {
         Registo r = servico.queda(u.getId(), true).registo();
         assertThat(cartao(u).ocorrencia()).isTrue();
 
-        servico.desfazerNoTablet(r.getId(), ana());
+        servico.desfazerNoTablet(r.getUtente().getId(), r.getId(), ana());
 
         assertThat(cartao(u).ocorrencia()).isFalse();
     }
@@ -115,7 +115,7 @@ class IndicadoresTest extends BaseIntegracaoTest {
         Registo primeira = servico.queda(u.getId(), true).registo();
         servico.dor(u.getId(), "COSTAS");
 
-        servico.desfazerNoTablet(primeira.getId(), ana());
+        servico.desfazerNoTablet(primeira.getUtente().getId(), primeira.getId(), ana());
 
         assertThat(cartao(u).ocorrencia()).isTrue();
     }
@@ -144,7 +144,7 @@ class IndicadoresTest extends BaseIntegracaoTest {
         Registo toma = servico.toma(u.getId(), p.getId(), ana()).registo();
         assertThat(cartao(u).atraso()).isFalse();
 
-        servico.desfazerNoTablet(toma.getId(), ana());
+        servico.desfazerNoTablet(toma.getUtente().getId(), toma.getId(), ana());
         assertThat(cartao(u).atraso()).as("toma desfeita volta a estar em atraso").isTrue();
     }
 

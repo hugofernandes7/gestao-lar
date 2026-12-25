@@ -28,15 +28,18 @@
     focarCaixaDeTexto();
 
     // Se um pedido falhar, avisa em vez de ficar calado.
-    function mostrarErro() {
+    function mostrarErro(e) {
         var caixa = document.getElementById('erro-ligacao');
         if (!caixa) {
             caixa = document.createElement('div');
             caixa.id = 'erro-ligacao';
             caixa.setAttribute('role', 'alert');
-            caixa.textContent = 'Não foi possível guardar. Tente outra vez.';
             document.body.appendChild(caixa);
         }
+        // 404: o utente foi desativado, ou o registo não é dele. Tentar outra vez não resolve.
+        var desapareceu = e.detail && e.detail.xhr && e.detail.xhr.status === 404;
+        caixa.textContent = desapareceu ? 'Nada ficou guardado: este utente já não está disponível. Volte à grelha.'
+            : 'Não foi possível guardar. Tente outra vez.';
         caixa.style.display = 'block';
         setTimeout(function () { caixa.style.display = 'none'; }, 6000);
     }

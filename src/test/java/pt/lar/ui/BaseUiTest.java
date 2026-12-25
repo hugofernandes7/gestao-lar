@@ -71,6 +71,12 @@ public abstract class BaseUiTest extends BaseIntegracaoTest {
         assertThat(errosDoBrowser).as("erros no browser").isEmpty();
     }
 
+    /** O teste provoca este erro de propósito: a mensagem da consola que o contém não conta. */
+    protected void erroEsperado(String parte) {
+        assertThat(errosDoBrowser).as("erro que devia ter acontecido").anyMatch(e -> e.contains(parte));
+        errosDoBrowser.removeIf(e -> e.contains(parte));
+    }
+
     /** Põe o contador de toques a zero (chamar logo antes do fluxo que se quer medir). */
     protected void zerarToques() {
         pagina.evaluate("() => sessionStorage.setItem('toques', '0')");

@@ -66,13 +66,14 @@ public class FichaService {
     public record Aviso(String texto) {}
 
     /**
+     * {@code quando}: ver {@link Formatos#quando}.
      * {@code naoTomou}: "Recusou (não quis)" quando a toma foi registada como não dada; null nos outros casos.
      * {@code mudanca}: aviso sobre esta toma: o que já foi dado hoje antes de a linha mudar (outra dose, ou o medicamento
      * que esta substituiu), ou que o utente estava fora do lar a essa hora.
-     * {@code visto}: ver {@link Regras#visto}.
+     * {@code visto}: ver {@link Regras#visto}. {@code pelaGestao}: registada depois, no /admin.
      */
-    public record LinhaToma(MedicacaoPlano plano, boolean dada, String horaDada, boolean atraso, String naoTomou,
-                            String mudanca, String visto) {}
+    public record LinhaToma(MedicacaoPlano plano, boolean dada, String quando, boolean atraso, String naoTomou,
+                            String mudanca, String visto, boolean pelaGestao) {}
 
     public record GrupoToma(Horario horario, String hora, List<LinhaToma> linhas) {}
 
@@ -151,9 +152,6 @@ public class FichaService {
     }
 
     private static final String ALERGIA_POR_CONFIRMAR = "nas observações da medicação: confirmar com a enfermagem";
-    /** Registos que, de madrugada, ainda são da véspera. */
-    private static final java.util.Set<TipoRegisto> DIA_DE_MEDICACAO =
-            java.util.EnumSet.of(TipoRegisto.TOMA, TipoRegisto.REFEICAO, TipoRegisto.HIDRATACAO);
     private static final DateTimeFormatter DIA = DateTimeFormatter.ofPattern("dd/MM");
 
     private final UtenteRepository utentes;
@@ -244,7 +242,7 @@ public class FichaService {
         LocalDate hojeCivil = regras.diaDe(agora);
         LocalDate diaMedicacao = regras.diaDaMedicacao(agora);
         List<Registo> daVespera = registos.findByUtenteIdAndDiaAndAnuladoFalseOrderByDataHoraAsc(utenteId, hojeCivil.minusDays(1))
-                .stream().filter(r -> DIA_DE_MEDICACAO.contains(r.getTipo())).toList();
+                .stream().filter(r -> r.getTipo().isDoDiaDeMedicacao()).toList();
         List<Registo> doDia = new ArrayList<>(registos.findByUtenteIdAndDiaAndAnuladoFalseOrderByDataHoraAsc(utenteId, hojeCivil));
         List<Registo> deTrabalho = diaMedicacao.equals(hojeCivil) ? List.copyOf(doDia) : daVespera;
         daVespera.stream().filter(r -> regras.diaDe(r.getDataHora()).equals(hojeCivil)).forEach(doDia::add);
@@ -269,9 +267,9 @@ public class FichaService {
                 mudanca = "Estava fora do lar às " + fmt.hora(prevista) + ": confirmar com a enfermagem antes de dar";
             }
             porHorario.computeIfAbsent(p.getHorario(), h -> new ArrayList<>()).add(new LinhaToma(
-                    p, dada, r == null ? null : fmt.hora(r.getDataHora()), regras.emAtraso(p, r != null, agora) && !estavaFora,
+                    p, dada, r == null ? null : fmt.quando(r), regras.emAtraso(p, r != null, agora) && !estavaFora,
                     r != null && !dada ? r.getMotivo().texto() : null, mudanca,
-                    regras.visto(p, diaMedicacao)));
+                    regras.visto(p, diaMedicacao), r != null && r.getRegistadoEm() != null));
         }
         List<GrupoToma> grupos = porHorario.entrySet().stream()
                 .map(e -> new GrupoToma(e.getKey(), props.horaDe(e.getKey()).toString(), e.getValue()))
@@ -283,7 +281,7 @@ public class FichaService {
             String texto = textoHoje(r, comSessao);
             if (texto == null) continue;                  // p. ex. o peso: não aparece nas vistas normais
             hoje.add(new LinhaHoje(r.getId(), r.getTipo().isOcorrencia() || (comSessao && r.isTomaNaoDada()),
-                    fmt.hora(r.getDataHora()), texto, r.getTipo() == TipoRegisto.TOMA && !comSessao ? null : r.getNota()));
+                    fmt.hora(r.getDataHora()) + (r.getRegistadoEm() != null ? " (prevista)" : ""), texto, r.getTipo() == TipoRegisto.TOMA && !comSessao ? null : r.getNota()));
         }
 
         // Refeição: o botão mostra «Almoço: Metade» se a refeição de agora já está registada; o painel abre na detetada
@@ -369,7 +367,7 @@ public class FichaService {
         for (Long id = p.getSubstituiId(); id != null; id = planos.findById(id).map(MedicacaoPlano::getSubstituiId).orElse(null)) {
             Registo anterior = tomasRegistadas.get(id);
             if (anterior != null && !anterior.isTomaNaoDada()) {
-                return "Substitui " + anterior.getDescricao() + ", já dado às " + fmt.hora(anterior.getDataHora());
+                return "Substitui " + anterior.getDescricao() + ", já dado " + fmt.quandoPorExtenso(anterior);
             }
         }
         return null;

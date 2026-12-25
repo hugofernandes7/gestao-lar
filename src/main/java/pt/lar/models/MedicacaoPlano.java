@@ -73,6 +73,9 @@ public class MedicacaoPlano {
         this.atualizadoPor = autor;
     }
 
+    /** O horário atual já valia nesta data: mudá-lo e voltar atrás não o torna novo (não apaga um atraso). */
+    public void horarioEmVigorDesde(Instant quando) { this.criadoEm = quando; }
+
     /** Texto comparável: sem acentos, maiúsculas nem pontuação. */
     public static String chave(String s) {
         return java.text.Normalizer.normalize(s, java.text.Normalizer.Form.NFD).replaceAll("\\p{M}", "")

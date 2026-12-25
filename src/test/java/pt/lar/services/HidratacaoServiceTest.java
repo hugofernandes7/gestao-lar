@@ -123,7 +123,7 @@ class HidratacaoServiceTest extends BaseIntegracaoTest {
         assertThat(r.registo().getDetalhe()).isEqualTo("3");
         assertThat(ativas()).isEqualTo(1);
 
-        assertThat(registoService.desfazerNoTablet(r.registo().getId(), null)).isEqualTo(RegistoService.ResultadoDesfazer.DESFEITO);
+        assertThat(registoService.desfazerNoTablet(r.registo().getUtente().getId(), r.registo().getId(), null)).isEqualTo(RegistoService.ResultadoDesfazer.DESFEITO);
 
         assertThat(registos.findById(primeira.getId()).orElseThrow().isAnulado()).isFalse();
         assertThat(ativas()).isEqualTo(1);

@@ -104,7 +104,13 @@ public class PlanoService {
             criar(utenteId, d, autor).setSubstituiId(planoId);
             return true;
         }
+        boolean mudouHorario = p.getHorario() != d.horario();
         p.atualizar(d.medicamento().strip(), d.dose().strip(), d.horario(), limpar(d.observacoes()), p.isAtivo(), agora, autor);
+        if (mudouHorario) {
+            Instant toma = regras.instanteDaToma(d.horario(), regras.diaDaMedicacao(agora));
+            auditoria.findFirstByPlanoIdAndAlteradoEmBeforeOrderByAlteradoEmDescIdDesc(planoId, toma)
+                    .filter(v -> valia(v, d.horario())).ifPresent(v -> p.horarioEmVigorDesde(v.getAlteradoEm()));
+        }
         registarVersao(p, agora, autor);
         return false;
     }
@@ -132,6 +138,15 @@ public class PlanoService {
         m.put("ativo", p.isAtivo());
         try {
             auditoria.save(new MedicacaoPlanoAuditoria(p, json.writeValueAsString(m), agora, autor));
+        } catch (JsonProcessingException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
+    private boolean valia(MedicacaoPlanoAuditoria versao, Horario horario) {
+        try {
+            JsonNode n = json.readTree(versao.getSnapshotJson());
+            return n.path("ativo").asBoolean(true) && horario.name().equals(n.path("horario").asText());
         } catch (JsonProcessingException e) {
             throw new IllegalStateException(e);
         }

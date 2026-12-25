@@ -43,7 +43,7 @@ public class AdminHistoricoController {
                      @RequestParam(required = false) pt.lar.models.TipoRegisto tipo,
                      @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate dia,
                      Model model) {
-        LocalDate d = dia != null ? dia : regras.hoje();
+        LocalDate d = dia != null ? dia : regras.diaAtual(tipo);
         model.addAttribute("linhas", historico.listar(d, utente, tipo));
         model.addAttribute("resultadosToma", pt.lar.models.ResultadoToma.values());
         model.addAttribute("faltas", tipo == null || tipo == pt.lar.models.TipoRegisto.TOMA
@@ -53,6 +53,16 @@ public class AdminHistoricoController {
         model.addAttribute("tipos", pt.lar.models.TipoRegisto.values());
         model.addAttribute("tipoSel", tipo);
         model.addAttribute("dia", d);
+        // de madrugada há dois dias a decorrer: a página diz o que está em cada um e leva ao outro
+        LocalDate hoje = regras.hoje(), noite = regras.diaAtual(null);
+        if (!noite.equals(hoje) && (d.equals(hoje) || d.equals(noite))) {
+            var dm = java.time.format.DateTimeFormatter.ofPattern("dd/MM");
+            LocalDate outro = d.equals(hoje) ? noite : hoje;
+            model.addAttribute("madrugada", "Até às " + regras.inicioDoDia() + ", a medicação, as refeições e a hidratação ainda contam para "
+                    + dm.format(noite) + ". Os outros registos feitos depois da meia-noite estão em " + dm.format(hoje) + ".");
+            model.addAttribute("outroDia", outro);
+            model.addAttribute("verOutroDia", "Ver " + dm.format(outro));
+        }
         model.addAttribute("menu", "historico");
         return "admin/historico";
     }

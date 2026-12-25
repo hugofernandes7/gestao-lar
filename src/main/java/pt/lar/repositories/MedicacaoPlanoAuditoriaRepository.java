@@ -2,11 +2,15 @@ package pt.lar.repositories;
 
 import java.time.Instant;
 import java.util.List;
+import java.util.Optional;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
 import pt.lar.models.MedicacaoPlanoAuditoria;
 
 public interface MedicacaoPlanoAuditoriaRepository extends JpaRepository<MedicacaoPlanoAuditoria, Long> {
+
+    /** A versão que estava em vigor nesse instante. */
+    Optional<MedicacaoPlanoAuditoria> findFirstByPlanoIdAndAlteradoEmBeforeOrderByAlteradoEmDescIdDesc(Long planoId, Instant quando);
 
     @Query("""
             select a from MedicacaoPlanoAuditoria a left join fetch a.alteradoPor

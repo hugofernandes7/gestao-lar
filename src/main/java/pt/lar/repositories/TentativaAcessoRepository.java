@@ -10,6 +10,10 @@ import pt.lar.models.TentativaAcesso;
 
 public interface TentativaAcessoRepository extends JpaRepository<TentativaAcesso, Long> {
 
+    /** Até ao fim da transação, mais ninguém avalia um PIN: senão, pedidos em paralelo passavam todos antes do bloqueio. */
+    @Query(value = "select cast(pg_advisory_xact_lock(7351001) as text)", nativeQuery = true)
+    String umaTentativaDeCadaVez();
+
     /** Falhas (PIN errado) de um número depois de {@code desde}; as recusadas por bloqueio não contam. */
     @Query("""
             select count(t) from TentativaAcesso t

@@ -64,7 +64,8 @@ public class HistoricoService {
 
     private VersaoNota paraVersao(RegistoNotaHistorico h) {
         return new VersaoNota(fmt.dataHora(h.getAlteradoEm()), h.getNota(),
-                h.getAlteradoPor() == null ? null : h.getAlteradoPor().etiqueta());
+                h.getAlteradoPorGestao() != null ? h.getAlteradoPorGestao().getNome() + ", na gestão"
+                        : h.getAlteradoPor() == null ? null : h.getAlteradoPor().etiqueta());
     }
 
     private Linha paraLinha(Registo r, List<VersaoNota> versoesNota, String textoVigilancia) {

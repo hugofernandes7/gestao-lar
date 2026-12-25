@@ -106,7 +106,7 @@ class PesoServiceTest extends BaseIntegracaoTest {
         var r = registoService.peso(maria.getId(), new BigDecimal("70.0"), ana).registo();
         assertThat(pesos.resumo(maria.getId()).orElseThrow().kg()).isEqualTo("70,0");
 
-        assertThat(registoService.desfazerNoTablet(r.getId(), ana)).isEqualTo(RegistoService.ResultadoDesfazer.DESFEITO);
+        assertThat(registoService.desfazerNoTablet(r.getUtente().getId(), r.getId(), ana)).isEqualTo(RegistoService.ResultadoDesfazer.DESFEITO);
 
         assertThat(pesos.resumo(maria.getId()).orElseThrow().kg()).isEqualTo("80,0");
         assertThat(pesos.serie(maria.getId())).hasSize(1);

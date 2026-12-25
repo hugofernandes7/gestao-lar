@@ -127,7 +127,7 @@ class RefeicaoServiceTest extends BaseIntegracaoTest {
         var nova = registoService.refeicao(maria.getId(), Refeicao.ALMOCO, QuantidadeRefeicao.POUCO, true, null).registo();
         assertThat(registos.findById(nova.getId()).orElseThrow().getSubstituiId()).isEqualTo(primeira.getId());
 
-        assertThat(registoService.desfazerNoTablet(nova.getId(), null)).isEqualTo(RegistoService.ResultadoDesfazer.DESFEITO);
+        assertThat(registoService.desfazerNoTablet(nova.getUtente().getId(), nova.getId(), null)).isEqualTo(RegistoService.ResultadoDesfazer.DESFEITO);
 
         var p = registos.findById(primeira.getId()).orElseThrow();
         assertThat(p.isAnulado()).as("a anterior volta a estar ativa").isFalse();
@@ -143,7 +143,7 @@ class RefeicaoServiceTest extends BaseIntegracaoTest {
     @Test
     void desfazerUmaRefeicaoQueNaoSubstituiNadaContinuaIgual() {
         var r = registoService.refeicao(maria.getId(), Refeicao.ALMOCO, QuantidadeRefeicao.TUDO, false, null).registo();
-        registoService.desfazerNoTablet(r.getId(), null);
+        registoService.desfazerNoTablet(r.getUtente().getId(), r.getId(), null);
         assertThat(ativas()).isZero();
     }
 
@@ -153,7 +153,7 @@ class RefeicaoServiceTest extends BaseIntegracaoTest {
         var b = registoService.refeicao(maria.getId(), Refeicao.JANTAR, QuantidadeRefeicao.METADE, true, null).registo();
         var c = registoService.refeicao(maria.getId(), Refeicao.JANTAR, QuantidadeRefeicao.POUCO, true, null).registo();
 
-        registoService.desfazerNoTablet(c.getId(), null);
+        registoService.desfazerNoTablet(c.getUtente().getId(), c.getId(), null);
         assertThat(refeicoes.deHoje(maria.getId(), Refeicao.JANTAR).orElseThrow().getId()).isEqualTo(b.getId());
         assertThat(ativas()).isEqualTo(1);
     }
@@ -205,7 +205,7 @@ class RefeicaoServiceTest extends BaseIntegracaoTest {
     void desfazerAnulaEPermiteRegistarDeNovo() {
         var r = registoService.refeicao(maria.getId(), Refeicao.ALMOCO, QuantidadeRefeicao.TUDO, false, null).registo();
 
-        assertThat(registoService.desfazerNoTablet(r.getId(), null)).isEqualTo(RegistoService.ResultadoDesfazer.DESFEITO);
+        assertThat(registoService.desfazerNoTablet(r.getUtente().getId(), r.getId(), null)).isEqualTo(RegistoService.ResultadoDesfazer.DESFEITO);
         assertThat(ativas()).isZero();
         assertThat(registoService.refeicao(maria.getId(), Refeicao.ALMOCO, QuantidadeRefeicao.POUCO, false, null).estado())
                 .isEqualTo(EstadoRefeicao.NOVA);
@@ -239,8 +239,8 @@ class RefeicaoServiceTest extends BaseIntegracaoTest {
                 .isEqualTo(EstadoRefeicao.NOVA);
         // com a exigência, só quem registou desfaz
         var r = refeicoes.deHoje(maria.getId(), Refeicao.ALMOCO).orElseThrow();
-        assertThat(registoService.desfazerNoTablet(r.getId(), null)).isEqualTo(RegistoService.ResultadoDesfazer.SO_QUEM_REGISTOU);
-        assertThat(registoService.desfazerNoTablet(r.getId(), ana)).isEqualTo(RegistoService.ResultadoDesfazer.DESFEITO);
+        assertThat(registoService.desfazerNoTablet(r.getUtente().getId(), r.getId(), null)).isEqualTo(RegistoService.ResultadoDesfazer.SO_QUEM_REGISTOU);
+        assertThat(registoService.desfazerNoTablet(r.getUtente().getId(), r.getId(), ana)).isEqualTo(RegistoService.ResultadoDesfazer.DESFEITO);
     }
 
     // ---- «Come pouco há 3 refeições» ---------------------------------------------------------------------

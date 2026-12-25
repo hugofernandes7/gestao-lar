@@ -541,14 +541,15 @@
                                 <span th:text="${t.plano().dose}">1 g</span>
                                 <em class="obs" th:if="${t.plano().observacoes != null}" th:text="${t.plano().observacoes}">obs</em>
                                 <em class="obs toma-mudanca" th:if="${t.mudanca() != null}" th:text="${t.mudanca()}">Registado como: Ramipril 5 mg</em>
+                                <em class="obs" th:if="${t.pelaGestao()}">Registado depois pela gestão</em>
                             </div>
                             <div class="toma-estado">
                                 <span class="etiqueta-atraso" th:if="${t.atraso()}"><th:block th:replace="~{tablet/icones :: ic('relogio')}"/> Em atraso</span>
                                 <span class="pendente" th:if="${!t.dada() and !t.atraso() and t.naoTomou() == null}"><th:block th:replace="~{tablet/icones :: ic('pendente')}"/> Por dar</span>
                                 <span class="feito" th:if="${t.dada()}">
-                                    <th:block th:replace="~{tablet/icones :: ic('ok')}"/> Dado às <span th:text="${t.horaDada()}">09:10</span>
+                                    <th:block th:replace="~{tablet/icones :: ic('ok')}"/> Dado <span th:text="${t.quando()}">às 09:10</span>
                                 </span>
-                                <span class="nao-tomou" th:if="${t.naoTomou() != null}" th:text="${t.naoTomou() + ' às ' + t.horaDada()}">Recusou (não quis) às 09:10</span>
+                                <span class="nao-tomou" th:if="${t.naoTomou() != null}" th:text="${t.naoTomou() + ' ' + t.quando()}">Recusou (não quis) às 09:10</span>
                                 <button type="button" class="btn btn-secundario btn-nao-tomou" th:if="${!t.dada() and t.naoTomou() == null}"
                                         th:hx-get="@{${base} + '/tomas/' + ${t.plano().id} + '/nao-tomou?visto=' + ${t.visto()}}">Não tomou</button>
                                 <button type="button" class="btn btn-dado" th:unless="${t.dada()}"

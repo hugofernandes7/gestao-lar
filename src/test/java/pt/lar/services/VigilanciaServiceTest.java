@@ -25,6 +25,7 @@ class VigilanciaServiceTest extends BaseIntegracaoTest {
     @Autowired VigilanciaService vigilancia;
     @Autowired RegistoService registoService;
     @Autowired GrelhaService grelha;
+    @Autowired org.springframework.transaction.PlatformTransactionManager transacoes;
     @Autowired FichaService fichaService;
     @Autowired pt.lar.config.LarProperties props;
 
@@ -224,7 +225,7 @@ class VigilanciaServiceTest extends BaseIntegracaoTest {
         Long id = queda();
         vigilancia.registar(maria.getId(), pontos(id).get(0).getId(), NORMAL, ana);
 
-        registoService.desfazerNoTablet(id, ana);
+        registoService.desfazerNoTablet(maria.getId(), id, ana);
 
         assertThat(vigilancia.proxima(maria.getId())).isEmpty();
         relogio.definir("2026-11-04T12:00:00");
@@ -262,6 +263,104 @@ class VigilanciaServiceTest extends BaseIntegracaoTest {
         assertThat(vigilancia.proxima(maria.getId()).orElseThrow().ordem()).isEqualTo(1);
         vigilancia.registar(maria.getId(), pontos(id).get(0).getId(), NORMAL, ana);     // pode refazer-se
         assertThat(vigilancia.proxima(maria.getId()).orElseThrow().ordem()).isEqualTo(2);
+    }
+
+    @Test
+    void refazerUmaVigilanciaAnuladaNaoApagaAsRespostasNemOAlertaDaAnterior() {
+        Long id = queda();
+        var anterior = vigilancia.registar(maria.getId(), pontos(id).get(0).getId(), new Respostas(false, "FORTE", "NAO_SE_MOVE"), ana);
+        registoService.anularNoAdmin(anterior.registo().getId(), null);
+        var p = vigilancia.proxima(maria.getId()).orElseThrow();
+        assertThat(p.texto()).startsWith("Vigilância 1 de 4");
+        var nova = vigilancia.registar(maria.getId(), p.verificacaoId(), NORMAL, ana);
+
+        assertThat(descricao(anterior)).contains("consciente e orientado não", "dor forte", "não se move", "ALERTA");
+        assertThat(descricao(nova)).startsWith("Vigilância 1 de 4: consciente e orientado sim").doesNotContain("ALERTA");
+        assertThat(vigilancia.proxima(maria.getId()).orElseThrow().texto()).startsWith("Vigilância 2 de 4");
+        assertThat(vigilancia.utentesComAlertaPorConfirmar()).as("o da anulada não conta").isEmpty();
+
+        registoService.anularNoAdmin(nova.registo().getId(), null);                       // e outra vez
+        p = vigilancia.proxima(maria.getId()).orElseThrow();
+        assertThat(p.texto()).startsWith("Vigilância 1 de 4");
+        vigilancia.registar(maria.getId(), p.verificacaoId(), NORMAL, ana);
+        assertThat(vigilancia.proxima(maria.getId()).orElseThrow().ordem()).isEqualTo(2);
+        relogio.definir("2026-11-03T12:30:00");
+        assertThat(vigilancia.utentesEmAtraso()).as("a 1.ª está feita: não fica selo").isEmpty();
+    }
+
+    private String descricao(VigilanciaService.Feita f) {
+        return vigilancia.descricoesDosRegistos(List.of(f.registo().getId())).get(f.registo().getId());
+    }
+
+    // ---- Duas pessoas na mesma verificação ---------------------------------------------------------------
+
+    /** Duas funcionárias carregam em «Guardar» ao mesmo tempo: a segunda só avança depois de a primeira acabar. */
+    private void aoMesmoTempo(Long verificacao, Respostas daAna, Respostas daBeatriz) throws Exception {
+        Funcionario beatriz = funcionaria(2, "Beatriz Costa", "2222");
+        var pool = java.util.concurrent.Executors.newSingleThreadExecutor();
+        var segunda = new org.springframework.transaction.support.TransactionTemplate(transacoes).execute(e -> {
+            vigilancia.registar(maria.getId(), verificacao, daAna, ana);
+            vigilanciaVerificacoes.flush();
+            var f = pool.submit(() -> vigilancia.registar(maria.getId(), verificacao, daBeatriz, beatriz));
+            try {
+                Thread.sleep(400);
+            } catch (InterruptedException x) {
+                throw new IllegalStateException(x);
+            }
+            return f;
+        });
+        pool.shutdown();
+        try {
+            segunda.get(10, java.util.concurrent.TimeUnit.SECONDS);
+        } catch (java.util.concurrent.ExecutionException x) {
+            assertThat(x.getCause()).hasMessageContaining("já não está pendente");
+        }
+    }
+
+    private List<String> descricoes() {
+        return List.copyOf(vigilancia.descricoesDosRegistos(registos.findAll().stream()
+                .filter(r -> r.getTipo() == TipoRegisto.VIGILANCIA).map(pt.lar.models.Registo::getId).toList()).values());
+    }
+
+    @Test
+    void seDuasRespondemDeFormaDiferenteFicamAsDuasEOAlertaTambem() throws Exception {
+        Long id = queda();
+        aoMesmoTempo(pontos(id).get(0).getId(), new Respostas(false, "FORTE", "SIM"), NORMAL);
+        assertThat(descricoes()).hasSize(2).anyMatch(d -> d.contains("dor forte") && d.contains("ALERTA")).anyMatch(d -> d.contains("sem dor"));
+        assertThat(vigilancia.alertaPorConfirmar(maria.getId())).isPresent();
+        assertThat(vigilancia.proxima(maria.getId()).orElseThrow().texto()).startsWith("Vigilância 2 de 4");
+    }
+
+    @Test
+    void seDuasRespondemOMesmoFicaSoUma() throws Exception {
+        Long id = queda();
+        aoMesmoTempo(pontos(id).get(0).getId(), NORMAL, NORMAL);
+        assertThat(registos.findAll()).filteredOn(r -> r.getTipo() == TipoRegisto.VIGILANCIA).hasSize(1);
+        assertThat(descricoes()).hasSize(1);
+    }
+
+    @Test
+    void anularUmaDasDuasNaoTornaAVerificacaoPendente() throws Exception {
+        Long id = queda();
+        aoMesmoTempo(pontos(id).get(0).getId(), new Respostas(false, "FORTE", "SIM"), NORMAL);
+        var vigilancias = registos.findAll().stream().filter(r -> r.getTipo() == TipoRegisto.VIGILANCIA).toList();
+        assertThat(vigilancias).hasSize(2);
+        registoService.anularNoAdmin(vigilancias.get(0).getId(), null);
+        assertThat(vigilancia.proxima(maria.getId()).orElseThrow().ordem()).isEqualTo(2);
+        registoService.anularNoAdmin(vigilancias.get(1).getId(), null);
+        assertThat(vigilancia.proxima(maria.getId()).orElseThrow().ordem()).isEqualTo(1);
+    }
+
+    // ---- Verificações antigas ----------------------------------------------------------------------------
+
+    @Test
+    void asDeDiasAnterioresDizemODia() {
+        relogio.definir("2026-11-03T21:30:00");
+        queda();                                                 // 1.ª às 22:30
+        relogio.definir("2026-11-04T10:00:00");
+        assertThat(vigilancia.proxima(maria.getId()).orElseThrow().texto()).isEqualTo("Vigilância 1 de 4 — às 22:30 (ontem)");
+        relogio.definir("2026-11-05T10:00:00");
+        assertThat(vigilancia.proxima(maria.getId()).orElseThrow().texto()).isEqualTo("Vigilância 1 de 4 — às 22:30 (03/11)");
     }
 
     // ---- Texto do histórico -----------------------------------------------------------------------------

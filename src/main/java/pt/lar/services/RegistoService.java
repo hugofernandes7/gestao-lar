@@ -145,6 +145,13 @@ public class RegistoService {
     public Resultado toma(Long utenteId, Long planoId, Funcionario por) {
         exigirSessao(utenteId, TipoRegisto.TOMA, por);
         MedicacaoPlano plano = planoAtivo(utenteId, planoId);
+        Resultado r = darToma(plano, por);
+        // outro tablet registou «Não tomou» no mesmo instante: vale o «Dado», tal como se essa recusa já lá estivesse
+        return r.registo().isTomaNaoDada() ? darToma(plano, por) : r;
+    }
+
+    private Resultado darToma(MedicacaoPlano plano, Funcionario por) {
+        Long planoId = plano.getId();
         Instant agora = clock.instant();
         LocalDate dia = regras.diaDaMedicacao(agora);
         Optional<Registo> existente = registos.findFirstByMedicacaoPlanoIdAndTipoAndDiaAndAnuladoFalse(planoId, TipoRegisto.TOMA, dia);
@@ -153,7 +160,7 @@ public class RegistoService {
             if (existente.isPresent()) {                       // tinha recusado (ou não foi dada) e afinal tomou
                 Long anteriorId = existente.get().getId();
                 return new Resultado(transacao.execute(estado -> {
-                    Registo anterior = registos.findById(anteriorId).orElseThrow();
+                    Registo anterior = registos.bloquear(anteriorId).orElseThrow();
                     if (!anterior.isAnulado()) anterior.anular(agora, null);
                     registos.saveAndFlush(anterior);           // o UPDATE tem de sair antes do INSERT (índice único)
                     Registo n = comAutor(new Registo(plano.getUtente(), TipoRegisto.TOMA, null, plano.descricao(), plano, agora, dia), por);
@@ -169,7 +176,9 @@ public class RegistoService {
         }
     }
 
+    /** Linha em vigor de um utente ativo: a um utente desativado não se regista nada. */
     public MedicacaoPlano planoAtivo(Long utenteId, Long planoId) {
+        utenteAtivo(utenteId);
         return planos.findById(planoId)
                 .filter(p -> p.isAtivo() && p.getUtente().getId().equals(utenteId))
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
@@ -181,6 +190,7 @@ public class RegistoService {
      */
     @Transactional(readOnly = true)
     public String ecraDesatualizado(Long utenteId, Long planoId, String visto) {
+        utenteAtivo(utenteId);
         MedicacaoPlano plano = planos.findById(planoId).filter(p -> p.getUtente().getId().equals(utenteId))
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
         LocalDate dia = regras.diaDaMedicacao(clock.instant());
@@ -236,7 +246,7 @@ public class RegistoService {
                 String n = limparNota(nota);
                 r.setNota(n);
                 registos.saveAndFlush(r);
-                if (n != null) notas.save(new RegistoNotaHistorico(r, n, clock.instant(), null));
+                if (n != null) notas.save(RegistoNotaHistorico.daGestao(r, n, r.getRegistadoEm(), por));
             });
             return true;
         } catch (DataIntegrityViolationException e) {             // outra pessoa registou-a ao mesmo tempo
@@ -354,8 +364,10 @@ public class RegistoService {
      * (com sessão ativa) pode desfazê-lo; um registo sem autor, nesse caso, só se anula no /admin.
      */
     @Transactional
-    public ResultadoDesfazer desfazerNoTablet(Long registoId, Funcionario por) {
-        Registo r = registos.findById(registoId)
+    public ResultadoDesfazer desfazerNoTablet(Long utenteId, Long registoId, Funcionario por) {
+        utenteAtivo(utenteId);
+        Registo r = registos.bloquear(registoId)
+                .filter(x -> x.getUtente().getId().equals(utenteId))
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
         Instant agora = clock.instant();
         if (r.isAnulado()) return ResultadoDesfazer.JA_ANULADO;
@@ -379,7 +391,7 @@ public class RegistoService {
     /** Como acima; com {@code reativarAnterior}, se este registo substituiu outro, o anterior volta a estar ativo (mesma transação). */
     @Transactional
     public void anularNoAdmin(Long registoId, UtilizadorGestao por, boolean reativarAnterior) {
-        Registo r = registos.findById(registoId)
+        Registo r = registos.bloquear(registoId)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
         if (!r.isAnulado()) r.anular(clock.instant(), por);
         if (r.getTipo() == TipoRegisto.QUEDA) vigilancia.cancelarDaQueda(r.getId());
@@ -404,22 +416,27 @@ public class RegistoService {
     }
 
     @Transactional
-    public void nota(Long utenteId, Long registoId, String texto) {
-        nota(utenteId, registoId, texto, null);
+    public boolean nota(Long utenteId, Long registoId, String texto) {
+        return nota(utenteId, registoId, texto, null);
     }
 
-    /** Segue a exigência de sessão do tipo do registo (queda/dor). Cada versão guarda quem a escreveu. */
+    /**
+     * Segue a exigência de sessão do tipo do registo (queda/dor). Cada versão guarda quem a escreveu. Devolve false se
+     * nada ficou guardado, porque entretanto o registo foi anulado (ou substituído).
+     */
     @Transactional
-    public void nota(Long utenteId, Long registoId, String texto, Funcionario por) {
-        Registo r = registos.findById(registoId)
+    public boolean nota(Long utenteId, Long registoId, String texto, Funcionario por) {
+        utenteAtivo(utenteId);
+        Registo r = registos.bloquear(registoId)
                 .filter(x -> x.getUtente().getId().equals(utenteId))
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
         exigirSessao(utenteId, r.getTipo(), por);
-        if (r.isAnulado() || !r.aceitaNota()) return;   // sem limite de tempo; quedas, dores e tomas não dadas
+        if (r.isAnulado() || !r.aceitaNota()) return false;   // sem limite de tempo; quedas, dores e tomas não dadas
         String nova = limparNota(texto);
-        if (java.util.Objects.equals(nova, r.getNota())) return;      // nada mudou: não cria versão
+        if (java.util.Objects.equals(nova, r.getNota())) return true;      // nada mudou: não cria versão
         r.setNota(nova);
         notas.save(new RegistoNotaHistorico(r, nova, clock.instant(), por));   // guarda esta versão (null = nota removida)
+        return true;
     }
 
     @Transactional(readOnly = true)

@@ -27,6 +27,8 @@ class VigilanciaMvcTest extends BaseIntegracaoTest {
     @Autowired MockMvc mvc;
     @Autowired RegistoService registoService;
 
+    @Autowired pt.lar.services.VigilanciaService vigilancia;
+
     private Utente maria;
     private Funcionario ana;
     private Long quedaId;
@@ -60,6 +62,35 @@ class VigilanciaMvcTest extends BaseIntegracaoTest {
         if (dor != null) b.param("dor", dor);
         if (move != null) b.param("move", move);
         return b;
+    }
+
+    // ---- Outra pessoa chegou primeiro ------------------------------------------------------------------------
+
+    @Test
+    void seOutraJaGuardouOEcraDizQuemEQuandoENadaSePerde() throws Exception {
+        MockHttpServletRequestBuilder iguais = guardar("sim", "SEM_DOR", "SIM"), diferentes = guardar("nao", "FORTE", "SIM");
+        Funcionario beatriz = funcionaria(2, "Beatriz Costa", "2222");
+        relogio.definir("2026-11-03T11:31:00");
+        MockHttpSession s = entrar();
+        vigilancia.registar(maria.getId(), primeira(), new pt.lar.services.VigilanciaService.Respostas(true, "SEM_DOR", "SIM"), beatriz);
+        relogio.definir("2026-11-03T11:32:00");
+
+        mvc.perform(iguais.session(s)).andExpect(status().isOk());
+        assertThat(registos.count()).as("a queda e uma vigilância").isEqualTo(2);
+        assertThat(corpo(guardar("sim", "SEM_DOR", "SIM").session(s))).contains("já tinha sido feita por Beatriz Costa às 11:31, com as mesmas respostas");
+
+        assertThat(corpo(diferentes.session(s))).contains("Vigilância 1 de 4 registada às 11:32",
+                "já tinha sido feita por Beatriz Costa às 11:31, com outras respostas", "Avisar a enfermagem agora");
+        assertThat(registos.count()).isEqualTo(3);
+    }
+
+    @Test
+    void seAQuedaFoiAnuladaDizPorqueENadaGrava() throws Exception {
+        MockHttpSession s = entrar();
+        MockHttpServletRequestBuilder pedido = guardar("nao", "FORTE", "SIM").session(s);
+        registoService.anularNoAdmin(quedaId, null);
+        assertThat(corpo(pedido)).contains("a queda foi anulada");
+        assertThat(registos.count()).isEqualTo(1);
     }
 
     // ---- O aviso na ficha (sem PIN) ----------------------------------------------------------------------

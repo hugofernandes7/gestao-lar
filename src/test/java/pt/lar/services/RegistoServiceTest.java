@@ -79,7 +79,7 @@ class RegistoServiceTest extends BaseIntegracaoTest {
     void banhoDesfeitoPodeSerRegistadoDeNovo() {
         Utente u = utente("Maria");
         Resultado r = servico.banho(u.getId());
-        servico.desfazerNoTablet(r.registo().getId(), ana());
+        servico.desfazerNoTablet(r.registo().getUtente().getId(), r.registo().getId(), ana());
 
         Resultado outro = servico.banho(u.getId());
 
@@ -301,7 +301,7 @@ class RegistoServiceTest extends BaseIntegracaoTest {
         Utente u = utente("Maria");
         MedicacaoPlano p = plano(u, "Paracetamol", Horario.MANHA);
         Resultado r = servico.toma(u.getId(), p.getId(), ana());
-        servico.desfazerNoTablet(r.registo().getId(), ana());
+        servico.desfazerNoTablet(r.registo().getUtente().getId(), r.registo().getId(), ana());
 
         assertThat(servico.toma(u.getId(), p.getId(), ana()).novo()).isTrue();
         assertThat(ativos(u.getId(), TipoRegisto.TOMA)).isEqualTo(1);
@@ -358,7 +358,7 @@ class RegistoServiceTest extends BaseIntegracaoTest {
         Registo r = servico.queda(u.getId(), true).registo();
         relogio.avancar(Duration.ofSeconds(8));
 
-        ResultadoDesfazer res = servico.desfazerNoTablet(r.getId(), ana());
+        ResultadoDesfazer res = servico.desfazerNoTablet(r.getUtente().getId(), r.getId(), ana());
 
         Registo guardado = registos.findById(r.getId()).orElseThrow();
         assertThat(res).isEqualTo(ResultadoDesfazer.DESFEITO);
@@ -371,11 +371,11 @@ class RegistoServiceTest extends BaseIntegracaoTest {
     void desfazerDuasVezesNaoFazNadaDeNovo() {
         Utente u = utente("Maria");
         Registo r = servico.banho(u.getId()).registo();
-        servico.desfazerNoTablet(r.getId(), ana());
+        servico.desfazerNoTablet(r.getUtente().getId(), r.getId(), ana());
         Registo primeiro = registos.findById(r.getId()).orElseThrow();
 
         relogio.avancar(Duration.ofSeconds(20));
-        ResultadoDesfazer segunda = servico.desfazerNoTablet(r.getId(), ana());
+        ResultadoDesfazer segunda = servico.desfazerNoTablet(r.getUtente().getId(), r.getId(), ana());
 
         assertThat(segunda).isEqualTo(ResultadoDesfazer.JA_ANULADO);
         assertThat(registos.findById(r.getId()).orElseThrow().getAnuladoEm()).isEqualTo(primeiro.getAnuladoEm());
@@ -388,10 +388,10 @@ class RegistoServiceTest extends BaseIntegracaoTest {
 
         relogio.avancar(Duration.ofSeconds(60));
         Registo r2 = servico.queda(u.getId(), false).registo();           // um registo mais novo
-        assertThat(servico.desfazerNoTablet(r.getId(), ana())).isEqualTo(ResultadoDesfazer.DESFEITO);   // exatamente 60 s: ainda dá
+        assertThat(servico.desfazerNoTablet(r.getUtente().getId(), r.getId(), ana())).isEqualTo(ResultadoDesfazer.DESFEITO);   // exatamente 60 s: ainda dá
 
         relogio.avancar(Duration.ofSeconds(61));
-        assertThat(servico.desfazerNoTablet(r2.getId(), ana())).isEqualTo(ResultadoDesfazer.FORA_DE_PRAZO);
+        assertThat(servico.desfazerNoTablet(r2.getUtente().getId(), r2.getId(), ana())).isEqualTo(ResultadoDesfazer.FORA_DE_PRAZO);
         assertThat(registos.findById(r2.getId()).orElseThrow().isAnulado()).isFalse();
     }
 

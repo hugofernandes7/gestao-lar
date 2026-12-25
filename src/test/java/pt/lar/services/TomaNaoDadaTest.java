@@ -45,6 +45,7 @@ class TomaNaoDadaTest extends BaseIntegracaoTest {
     @Autowired HistoricoService historico;
     @Autowired FichaEmergenciaService emergencia;
     @Autowired MockMvc mvc;
+    @Autowired org.springframework.transaction.PlatformTransactionManager transacoes;
 
     private Utente maria;
     private Funcionario ana;
@@ -130,7 +131,7 @@ class TomaNaoDadaTest extends BaseIntegracaoTest {
         assertThat(faltas.naoDadas(DIA3)).isZero();
         assertThat(dar().novo()).isFalse();                         // não se dá duas vezes
 
-        servico.desfazerNoTablet(dada.registo().getId(), ana);
+        servico.desfazerNoTablet(dada.registo().getUtente().getId(), dada.registo().getId(), ana);
         assertThat(registos.findById(recusa).orElseThrow().isAnulado()).isFalse();
         assertThat(faltas.naoDadas(DIA3)).isEqualTo(1);
     }
@@ -196,6 +197,59 @@ class TomaNaoDadaTest extends BaseIntegracaoTest {
         mvc.perform(post(base + "/INVENTADO").session(s)).andExpect(status().isBadRequest());
         assertThat(registos.count()).isZero();
         assertThat(html(post(base + "/SEM_MEDICAMENTO").param("visto", visto(plano)).session(s))).contains("Não dada (falta o medicamento) às 10:30");
+    }
+
+    // ---- dois tablets ao mesmo tempo -----------------------------------------------------------------------
+
+    /** Outro tablet acaba de gravar «Não quis» (ainda por confirmar na base de dados) quando se toca em «Dado». */
+    @Test
+    void dadoEmSimultaneoComNaoTomouFicaDadoESubstituiARecusa() throws Exception {
+        var pool = java.util.concurrent.Executors.newSingleThreadExecutor();
+        MockHttpSession s = sessao();
+        String visto = visto(plano);
+        var dado = new org.springframework.transaction.support.TransactionTemplate(transacoes).execute(e -> {
+            registos.saveAndFlush(Registo.tomaNaoDada(planos.findById(plano.getId()).orElseThrow(), "Ramipril 5 mg", MotivoToma.NAO_QUIS,
+                    relogio.instant(), DIA3));
+            var f = pool.submit(() -> html(post("/tablet/utentes/" + maria.getId() + "/tomas/" + plano.getId()).param("visto", visto).session(s)));
+            try {
+                Thread.sleep(600);
+            } catch (InterruptedException x) {
+                throw new IllegalStateException(x);
+            }
+            return f;
+        });
+        String ecra = dado.get(10, java.util.concurrent.TimeUnit.SECONDS);
+        pool.shutdown();
+
+        assertThat(ecra).contains("Ramipril 5 mg — dado às 10:30").doesNotContain("já estava dado");
+        assertThat(registos.findAll()).hasSize(2).filteredOn(r -> !r.isAnulado()).singleElement()
+                .satisfies(r -> assertThat(r.isTomaNaoDada()).isFalse())
+                .satisfies(r -> assertThat(r.getSubstituiId()).isNotNull());
+    }
+
+    // ---- registadas depois pela gestão ---------------------------------------------------------------------
+
+    @Test
+    void oTabletDizQueATomaFoiRegistadaDepoisENaoQueFoiDadaAEssaHora() throws Exception {
+        relogio.definir("2026-11-03T11:30:00");
+        mvc.perform(tratar("DADA"));
+        MockHttpSession s = sessao();
+        String painel = html(get("/tablet/utentes/" + maria.getId()).param("painel", "medicacao").session(s));
+        String texto = painel.replaceAll("<[^>]+>", " ").replaceAll("\\s+", " ");
+        assertThat(texto).contains("Dado · prevista às 09:00", "Registado depois pela gestão", "09:00 (prevista)").doesNotContain("Dado às 09:00");
+        assertThat(html(post("/tablet/utentes/" + maria.getId() + "/tomas/" + plano.getId()).param("visto", visto(plano)).session(s)))
+                .contains("já estava dado (prevista às 09:00, registado depois pela gestão)");
+    }
+
+    @Test
+    void aNotaEscritaNaGestaoDizQuemAEscreveu() throws Exception {
+        relogio.definir("2026-11-04T08:00:00");
+        mvc.perform(tratar("AUSENTE"));
+        assertThat(historico.listar(DIA3, null).get(0).versoesNota()).singleElement()
+                .satisfies(v -> assertThat(v.quem()).isEqualTo("Enfermeira Rita, na gestão"))
+                .satisfies(v -> assertThat(v.texto()).isEqualTo("Confirmado com a Ana"));
+        assertThat(html(get("/admin/historico").param("dia", "2026-11-03").with(user("enfermeira").roles("ENFERMEIRO"))))
+                .contains("por Enfermeira Rita, na gestão");
     }
 
     // ---- tratar no /admin as que ficaram sem registo -------------------------------------------------

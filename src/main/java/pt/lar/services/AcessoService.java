@@ -61,6 +61,7 @@ public class AcessoService {
 
     @Transactional
     public Resultado tentar(String numeroEscrito, String pin) {
+        tentativas.umaTentativaDeCadaVez();
         Instant agora = clock.instant();
         String numero = normalizar(numeroEscrito);
 

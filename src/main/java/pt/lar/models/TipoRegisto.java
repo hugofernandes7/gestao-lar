@@ -13,6 +13,11 @@ public enum TipoRegisto {
         return etiqueta;
     }
 
+    /** O dia destes registos começa às 05:00: de madrugada ainda são da véspera. */
+    public boolean isDoDiaDeMedicacao() {
+        return this == TOMA || this == REFEICAO || this == HIDRATACAO;
+    }
+
     /** Queda e dor contam como "ocorrência". */
     public boolean isOcorrencia() {
         return this == QUEDA || this == DOR;

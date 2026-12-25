@@ -52,7 +52,15 @@ public class VigilanciaService {
     /** «Avisar a enfermagem agora», até alguém confirmar. Sem as respostas: vê-se sem PIN. */
     public record AlertaPorConfirmar(Long verificacaoId, String texto) {}
 
-    public record Feita(Registo registo, VigilanciaVerificacao verificacao, boolean alerta) {}
+    /** {@code outra}: «já tinha sido feita por Ana às 11:40», se outra pessoa respondeu entretanto de outra forma. */
+    public record Feita(Registo registo, VigilanciaVerificacao verificacao, boolean alerta, String outra) {}
+
+    /** Já não há nada a registar: a queda foi anulada ou a verificação já tem estas mesmas respostas. */
+    public static class NaoPendenteException extends ResponseStatusException {
+        public NaoPendenteException(String motivo) {
+            super(HttpStatus.CONFLICT, "Esta verificação já não está pendente: " + motivo);
+        }
+    }
 
     /** Faltou responder a alguma das 3 perguntas (ou o valor não existe). Nada foi gravado. */
     public static class RespostasInvalidasException extends RuntimeException {
@@ -103,11 +111,11 @@ public class VigilanciaService {
         List<VigilanciaVerificacao> pend = verificacoes.pendentesDoUtente(utenteId);
         if (pend.isEmpty()) return Optional.empty();
         VigilanciaVerificacao v = pend.get(0);
-        int total = (int) verificacoes.countByPlanoId(v.getPlano().getId());
+        int total = (int) verificacoes.totalDoPlano(v.getPlano().getId());
         Instant agora = clock.instant();
-        // noutro dia: «às 10:30 (amanhã)» ou «às 10:30 (05/11)», para não parecer que é daqui a pouco
+        // noutro dia: «às 10:30 (amanhã)», «(ontem)» ou «(05/11)», para não parecer que é de hoje
         long dias = java.time.temporal.ChronoUnit.DAYS.between(regras.diaDe(agora), regras.diaDe(v.getPrevistaEm()));
-        String hora = fmt.hora(v.getPrevistaEm()) + (dias == 1 ? " (amanhã)" : dias > 1 ? " (" + fmt.data(v.getPrevistaEm()) + ")" : "");
+        String hora = fmt.hora(v.getPrevistaEm()) + (dias == 0 ? "" : dias == 1 ? " (amanhã)" : dias == -1 ? " (ontem)" : " (" + fmt.data(v.getPrevistaEm()) + ")");
         return Optional.of(new Proxima(v.getId(), v.getOrdem(), total, v.getPrevistaEm(), hora, emAtraso(v, agora)));
     }
 
@@ -140,31 +148,50 @@ public class VigilanciaService {
     public void confirmarAlerta(Long utenteId, Long verificacaoId, Funcionario por) {
         if (por == null) throw new SessaoNecessariaException(utenteId, TipoRegisto.VIGILANCIA);
         VigilanciaVerificacao v = verificacoes.comPlano(verificacaoId)
-                .filter(x -> x.getPlano().getUtente().getId().equals(utenteId) && x.isAlerta())
+                .filter(x -> doUtenteAtivo(x.getPlano(), utenteId) && x.isAlerta())
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
         if (v.getAlertaVistoEm() == null) v.confirmarAlerta(clock.instant(), por);
     }
 
-    /** Valida (3 respostas obrigatórias), grava o registo VIGILANCIA e a verificação. Exige sempre sessão. */
+    private static boolean doUtenteAtivo(VigilanciaPlano plano, Long utenteId) {
+        return plano.getUtente().getId().equals(utenteId) && plano.getUtente().isAtivo();
+    }
+
+    /**
+     * Valida (3 respostas obrigatórias), grava o registo VIGILANCIA e a verificação. Exige sempre sessão. Se outra pessoa
+     * já respondeu à mesma verificação, respostas iguais não se repetem; diferentes ficam as duas, cada uma com o seu alerta.
+     */
     @Transactional
     public Feita registar(Long utenteId, Long verificacaoId, Respostas r, Funcionario por) {
         if (por == null) throw new SessaoNecessariaException(utenteId, TipoRegisto.VIGILANCIA);
-        VigilanciaVerificacao v = verificacoes.comPlano(verificacaoId)
-                .filter(x -> x.getPlano().getUtente().getId().equals(utenteId))
+        VigilanciaPlano plano = planos.bloquearDaVerificacao(verificacaoId).filter(p -> doUtenteAtivo(p, utenteId))
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
+        VigilanciaVerificacao v = verificacoes.findById(verificacaoId).orElseThrow();
         if (!valida(r)) throw new RespostasInvalidasException();
-        if (v.getPlano().isCancelado() || v.isFeita()) {
-            throw new ResponseStatusException(HttpStatus.CONFLICT, "Esta verificação já não está pendente");
+        if (plano.isCancelado()) throw new NaoPendenteException("a queda foi anulada.");
+        List<VigilanciaVerificacao> jaFeitas = verificacoes.jaFeitas(plano.getId(), v.getOrdem());
+        for (VigilanciaVerificacao outra : jaFeitas) {
+            if (mesmasRespostas(outra, r)) throw new NaoPendenteException(quemFez(outra) + ", com as mesmas respostas.");
         }
+        if (v.getRegisto() != null) v = verificacoes.save(v.outraVez());      // as respostas anteriores ficam no histórico
         Instant agora = clock.instant();
-        int total = (int) verificacoes.countByPlanoId(v.getPlano().getId());
+        int total = (int) verificacoes.totalDoPlano(v.getPlano().getId());
         boolean alerta = anormal(r);
         Registo reg = new Registo(v.getPlano().getUtente(), TipoRegisto.VIGILANCIA, v.getOrdem() + "/" + total,
                 "Vigilância " + v.getOrdem() + " de " + total, null, agora, regras.diaDe(agora));
         reg.setRealizadoPor(por);
         reg = registos.save(reg);
         v.registar(agora, reg, r.conscienteOrientado(), r.dor(), r.move(), alerta);
-        return new Feita(reg, v, alerta);
+        return new Feita(reg, v, alerta, jaFeitas.isEmpty() ? null : quemFez(jaFeitas.get(jaFeitas.size() - 1)));
+    }
+
+    private static boolean mesmasRespostas(VigilanciaVerificacao v, Respostas r) {
+        return r.conscienteOrientado().equals(v.getConscienteOrientado()) && r.dor().equals(v.getDor()) && r.move().equals(v.getMoveComoHabitual());
+    }
+
+    private String quemFez(VigilanciaVerificacao v) {
+        Funcionario quem = v.getRegisto().getRealizadoPor();
+        return "já tinha sido feita" + (quem == null ? "" : " por " + quem.getNome()) + " às " + fmt.hora(v.getFeitaEm());
     }
 
     static boolean valida(Respostas r) {
@@ -201,7 +228,7 @@ public class VigilanciaService {
 
     /** «Vigilância 1 de 4: consciente e orientado sim · sem dor · move-se como habitual · feita com 12 min de atraso · ALERTA». */
     public String descricao(VigilanciaVerificacao v) {
-        String base = "Vigilância " + v.getOrdem() + " de " + verificacoes.countByPlanoId(v.getPlano().getId());
+        String base = "Vigilância " + v.getOrdem() + " de " + verificacoes.totalDoPlano(v.getPlano().getId());
         if (v.getFeitaEm() == null) return base;
         String s = base + ": consciente e orientado " + (Boolean.TRUE.equals(v.getConscienteOrientado()) ? "sim" : "não")
                 + " · " + textoDor(v.getDor()) + " · " + textoMove(v.getMoveComoHabitual());

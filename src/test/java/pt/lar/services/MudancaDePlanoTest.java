@@ -66,6 +66,33 @@ class MudancaDePlanoTest extends BaseIntegracaoTest {
         return emergencia.montar(maria.getId(), "T").medicacao().get(0).ultimaToma();
     }
 
+    // ---- mudar o horário e voltar atrás -----------------------------------------------------------------
+
+    @Test
+    void mudarOHorarioPorEnganoEVoltarAtrasNaoApagaOAtraso() {
+        relogio.definir("2026-11-03T10:30:00");
+        assertThat(linha().atraso()).isTrue();
+        mudar("Paracetamol", "1 g", Horario.ALMOCO);
+        assertThat(linha().atraso()).as("agora é às 13:00").isFalse();
+        relogio.definir("2026-11-03T10:32:00");
+        mudar("Paracetamol", "1 g", Horario.MANHA);
+        assertThat(linha().atraso()).isTrue();
+        assertThat(grelha.cartoes().get(0).atraso()).isTrue();
+        assertThat(faltas.doDia(java.time.LocalDate.of(2026, 11, 3), null)).hasSize(1);
+        relogio.definir("2026-11-04T09:30:00");
+        assertThat(linha().atraso()).as("no dia seguinte volta a contar do zero").isFalse();
+    }
+
+    @Test
+    void passarParaUmHorarioQueJaPassouNaoCriaAtrasoMesmoQueOutroDiaTenhaSidoAssim() {
+        mudar("Paracetamol", "1 g", Horario.ALMOCO);                                   // 03/11, às 09:05
+        relogio.definir("2026-11-04T10:30:00");
+        mudar("Paracetamol", "1 g", Horario.MANHA);                                    // às 09:00 de hoje já era ao almoço
+        assertThat(linha().atraso()).isFalse();
+        relogio.definir("2026-11-05T10:30:00");
+        assertThat(linha().atraso()).isTrue();
+    }
+
     // ---- editar uma linha já registada ------------------------------------------------------------------
 
     @Test

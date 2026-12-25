@@ -27,6 +27,11 @@
         <button type="submit" class="botao">Filtrar</button>
     </form>
 
+    <p class="alerta alerta-info" th:if="${madrugada != null}">
+        <span th:text="${madrugada}">Até às 05:00…</span>
+        <a th:href="@{/admin/historico(dia=${outroDia},utente=${utenteSel},tipo=${tipoSel})}" th:text="${verOutroDia}">Ver 04/11</a>
+    </p>
+
     <section class="em-falta" th:unless="${faltas.isEmpty()}">
         <h2 th:text="${'Medicação sem registo (' + faltas.size() + ')'}">Medicação sem registo (2)</h2>
         <p class="suave">Estava prescrita, passou a hora e ninguém registou. Pode não ter sido dada, ou ter sido dada sem registar.</p>
