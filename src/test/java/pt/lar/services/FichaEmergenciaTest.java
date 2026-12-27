@@ -127,7 +127,7 @@ class FichaEmergenciaTest extends BaseIntegracaoTest {
 
         String t = texto(fichaEmergencia.emitir(maria.getId(), null, enfermeira, true).bytes());
 
-        assertThat(t).doesNotContain("Banho").doesNotContain("Refeição").doesNotContain("Almoço").doesNotContain("Hidratação")
+        assertThat(t).doesNotContain("Banho")
                 .doesNotContain("fado").doesNotContain("D. Maria");
         assertThat(t).contains("Nenhuma alergia registada no lar");
     }
@@ -145,7 +145,12 @@ class FichaEmergenciaTest extends BaseIntegracaoTest {
         assertThat(f.ocorrencias().get(0).texto()).isEqualTo("Queda — com lesão");
         assertThat(f.ocorrencias().get(0).nota()).isEqualTo("Bateu com a cabeça");
 
-        relogio.avancar(java.time.Duration.ofDays(8));                        // fora da janela de 7 dias
+        relogio.avancar(java.time.Duration.ofDays(8));
+        assertThat(fichaEmergencia.montar(maria.getId(), "Teste").ocorrencias()).extracting(FichaEmergenciaService.LinhaOcorrencia::texto)
+                .as("a queda ainda conta e as vigilâncias nunca foram feitas")
+                .containsExactly("Vigilância 1 de 4 após queda — prevista e POR FAZER", "Queda — com lesão");
+
+        registoService.anularNoAdmin(queda.getId(), enfermeira);
         assertThat(fichaEmergencia.montar(maria.getId(), "Teste").ocorrencias()).isEmpty();
     }
 

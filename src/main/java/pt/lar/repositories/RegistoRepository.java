@@ -69,6 +69,24 @@ public interface RegistoRepository extends JpaRepository<Registo, Long> {
     /** A última toma recusada ou não dada deste plano, de qualquer dia. */
     Optional<Registo> findFirstByMedicacaoPlanoIdAndTipoAndMotivoIsNotNullAndAnuladoFalseOrderByDataHoraDesc(Long planoId, TipoRegisto tipo);
 
+    /** Tomas dadas, da mais recente à mais antiga, também as de medicamentos que já não estão no plano. */
+    @Query("""
+            select r from Registo r
+            where r.anulado = false and r.utente.id = :utenteId and r.tipo = pt.lar.models.TipoRegisto.TOMA
+              and r.motivo is null and r.dataHora >= :desde
+            order by r.dataHora desc
+            """)
+    List<Registo> tomasDadasDoUtenteDesde(Long utenteId, Instant desde);
+
+    /** Tomas recusadas ou não dadas, da mais antiga à mais recente. */
+    @Query("""
+            select r from Registo r
+            where r.anulado = false and r.utente.id = :utenteId and r.tipo = pt.lar.models.TipoRegisto.TOMA
+              and r.motivo is not null and r.dia >= :desde
+            order by r.dataHora
+            """)
+    List<Registo> tomasNaoDadasDoUtenteDesde(Long utenteId, LocalDate desde);
+
     long countByTipoAndDiaAndMotivoIsNotNullAndAnuladoFalse(TipoRegisto tipo, LocalDate dia);
 
     /** Ids dos planos com registo de toma ativo no dia (dada, recusada ou não dada: já não está por tratar). */

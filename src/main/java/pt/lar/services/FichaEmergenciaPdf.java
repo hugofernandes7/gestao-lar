@@ -27,6 +27,8 @@ import pt.lar.services.FichaEmergenciaService.LinhaCondicao;
 import pt.lar.services.FichaEmergenciaService.LinhaMedicacao;
 import pt.lar.services.FichaEmergenciaService.LinhaOcorrencia;
 import pt.lar.services.FichaEmergenciaService.Par;
+import pt.lar.services.MedicacaoRecenteService.Retirado;
+import pt.lar.services.MedicacaoRecenteService.TomasFalhadas;
 
 /**
  * Desenha a ficha de emergência em A4 (PDF). As fontes (Liberation Sans, em {@code fontes-pdf/}) vão dentro do PDF: as
@@ -53,14 +55,27 @@ public class FichaEmergenciaPdf {
     private static final Font NEGRITO = new Font(CARREGADA, 10.5f, Font.NORMAL, Color.BLACK);
     private static final Font NOME = new Font(CARREGADA, 15, Font.NORMAL, Color.BLACK);
     private static final Font PEQUENO = new Font(NORMAL, 9, Font.NORMAL, CINZA);
+    private static final Font PEQUENO_CARREGADO = new Font(CARREGADA, 9, Font.NORMAL, Color.BLACK);
+    private static final Font NEGRITO_ALERTA = new Font(CARREGADA, 10.5f, Font.NORMAL, VERMELHO);
     private static final Font FALTA = new Font(ITALICA, 10.5f, Font.NORMAL, CINZA);
     private static final Font ALERTA = new Font(CARREGADA, 12, Font.NORMAL, VERMELHO);
 
+    private static final float[] MEDICACAO = {3.2f, 1.6f, 2f, 2.6f};
+
+    /** A folha A4 e quem a escreve, para saber quanto espaço ainda há na página. */
+    private static final class Folha extends Document {
+        private PdfWriter escritor;
+
+        Folha() { super(PageSize.A4, 36, 36, 34, 44); }
+
+        boolean cabemMais(float pontos) { return escritor.getVerticalPosition(true) - pontos > bottom(); }
+    }
+
     public byte[] gerar(FichaEmergencia f) {
         ByteArrayOutputStream saida = new ByteArrayOutputStream();
-        Document doc = new Document(PageSize.A4, 36, 36, 34, 44);
+        Folha doc = new Folha();
         try {
-            PdfWriter.getInstance(doc, saida);
+            doc.escritor = PdfWriter.getInstance(doc, saida);
             doc.addTitle("Ficha de emergência — " + f.nome());
             doc.addCreator("Gestão do Lar");
             // em todas as páginas: o nome do utente e o número da página (se as folhas se separarem, não se perdem)
@@ -73,15 +88,18 @@ public class FichaEmergenciaPdf {
             cabecalho(doc, f);
             identificacao(doc, f);
             alergias(doc, f);
-            condicoes(doc, f.condicoes());
-            medicacao(doc, f.medicacao());
-            estadoFuncional(doc, f);
-            peso(doc, f);
-            ocorrencias(doc, f.ocorrencias());
             if (naoVazio(f.infoEmergencia())) {
                 secao(doc, "OUTRAS INFORMAÇÕES IMPORTANTES");
                 doc.add(paragrafo(f.infoEmergencia(), TEXTO));
             }
+            ocorrencias(doc, f.ocorrencias());
+            condicoes(doc, f.condicoes());
+            medicacao(doc, f.medicacao());
+            medicacaoRetirada(doc, f.medicacaoRetirada());
+            tomasFalhadas(doc, f);
+            pares(doc, "ALIMENTAÇÃO E LÍQUIDOS", f.alimentacao());
+            estadoFuncional(doc, f);
+            peso(doc, f);
             Paragraph aviso = paragrafo("Documento gerado pelo sistema de gestão do lar a partir dos registos da equipa, "
                     + "à data e hora indicadas. Confirmar com o utente, a família e o registo clínico. "
                     + "Não substitui um relatório médico.", PEQUENO);
@@ -162,7 +180,7 @@ public class FichaEmergenciaPdf {
         doc.add(t);
     }
 
-    private void condicoes(Document doc, List<LinhaCondicao> condicoes) throws DocumentException {
+    private void condicoes(Folha doc, List<LinhaCondicao> condicoes) throws DocumentException {
         secao(doc, "CONDIÇÕES DE SAÚDE");
         if (condicoes.isEmpty()) {
             doc.add(paragrafo("Nenhuma condição de saúde registada.", FALTA));
@@ -186,66 +204,111 @@ public class FichaEmergenciaPdf {
         }
     }
 
-    private void medicacao(Document doc, List<LinhaMedicacao> medicacao) throws DocumentException {
+    private void medicacao(Folha doc, List<LinhaMedicacao> medicacao) throws DocumentException {
         secao(doc, "MEDICAÇÃO HABITUAL");
         if (medicacao.isEmpty()) {
             doc.add(paragrafo("Sem medicação prescrita registada.", FALTA));
             return;
         }
-        PdfPTable t = tabela(new float[] {3.2f, 1.6f, 2f, 2.6f});
+        PdfPTable cabecalho = tabela(MEDICACAO);
         for (String h : new String[] {"Medicamento", "Dose", "Horário", "Última toma registada"}) {
             PdfPCell c = celula(frase(h, ROTULO));
             c.setBackgroundColor(AZUL_CLARO);
-            t.addCell(c);
+            cabecalho.addCell(c);
         }
+        doc.add(cabecalho);
         for (LinhaMedicacao m : medicacao) {
+            PdfPTable t = tabela(MEDICACAO);
+            t.setKeepTogether(true);                             // as observações nunca ficam noutra página, sem o nome
             t.addCell(celula(frase(m.medicamento(), NEGRITO)));
             t.addCell(celula(frase(m.dose(), TEXTO)));
             t.addCell(celula(frase(m.horario(), TEXTO)));
             t.addCell(celula(m.ultimaToma() == null ? frase("nenhuma registada", FALTA) : frase(m.ultimaToma(), TEXTO)));
-            if (naoVazio(m.observacoes())) {
-                PdfPCell o = celula(frase("Obs.: " + m.observacoes(), PEQUENO));
-                o.setColspan(4);
-                t.addCell(o);
-            }
+            if (naoVazio(m.observacoes())) t.addCell(aTodaALargura("Obs.: " + m.observacoes(), PEQUENO));
+            if (naoVazio(m.alteracoes())) t.addCell(aTodaALargura(m.alteracoes() + ".", PEQUENO_CARREGADO));
+            doc.add(t);
         }
-        doc.add(t);
     }
 
-    private void estadoFuncional(Document doc, FichaEmergencia f) throws DocumentException {
+    private static PdfPCell aTodaALargura(String texto, Font f) {
+        PdfPCell c = celula(frase(texto, f));
+        c.setColspan(MEDICACAO.length);
+        return c;
+    }
+
+    private void medicacaoRetirada(Folha doc, List<Retirado> retirados) throws DocumentException {
+        secao(doc, "MEDICAÇÃO RETIRADA NOS ÚLTIMOS " + MedicacaoRecenteService.DIAS_ALTERACOES + " DIAS");
+        if (retirados.isEmpty()) doc.add(paragrafo("Nenhuma.", FALTA));
+        for (Retirado r : retirados) {
+            linha(doc, "", r.medicamento() + " " + r.prescricao(), NEGRITO, " — retirado em " + r.retiradoEm() + ". Última toma: "
+                    + (r.ultimaToma() == null ? "nenhuma nestes " + MedicacaoRecenteService.DIAS_ALTERACOES + " dias" : r.ultimaToma())
+                    + (r.observacoes().isEmpty() ? "" : ". Obs.: " + String.join("; ", r.observacoes())));
+        }
+    }
+
+    private void tomasFalhadas(Folha doc, FichaEmergencia f) throws DocumentException {
+        if (f.tomasFalhadas().isEmpty() && f.medicacao().isEmpty()) return;
+        secao(doc, "TOMAS QUE FALHARAM NOS ÚLTIMOS " + MedicacaoRecenteService.DIAS_TOMAS_FALHADAS + " DIAS");
+        if (f.tomasFalhadas().isEmpty()) {
+            doc.add(paragrafo("Nenhuma recusada, não dada ou sem registo.", FALTA));
+            return;
+        }
+        for (TomasFalhadas t : f.tomasFalhadas()) linha(doc, "", t.medicamento(), NEGRITO, " — " + t.texto());
+        if (f.tomasFalhadas().stream().anyMatch(t -> t.texto().contains("Sem registo"))) {
+            doc.add(paragrafo("«Sem registo»: pode não ter sido dada, ou ter sido dada sem se registar.", PEQUENO));
+        }
+    }
+
+    private void estadoFuncional(Folha doc, FichaEmergencia f) throws DocumentException {
         secao(doc, "ESTADO FUNCIONAL E COMUNICAÇÃO");
         if (f.estadoFuncional().isEmpty()) {
             doc.add(paragrafo("Perfil de atenção por preencher: mobilidade, orientação e comunicação não registadas.", FALTA));
             return;
         }
+        tabelaDePares(doc, f.estadoFuncional());
+    }
+
+    private void pares(Folha doc, String titulo, List<Par> pares) throws DocumentException {
+        secao(doc, titulo);
+        tabelaDePares(doc, pares);
+    }
+
+    private void tabelaDePares(Folha doc, List<Par> pares) throws DocumentException {
         PdfPTable t = tabela(new float[] {2f, 6f});
-        for (Par p : f.estadoFuncional()) {
+        for (Par p : pares) {
             t.addCell(rotulo(p.rotulo()));
             t.addCell(valor(p.valor()));
         }
         doc.add(t);
     }
 
-    private void peso(Document doc, FichaEmergencia f) throws DocumentException {
+    private void peso(Folha doc, FichaEmergencia f) throws DocumentException {
         secao(doc, "PESO");
         doc.add(paragrafo(naoVazio(f.peso()) ? f.peso() : FichaEmergenciaService.NAO_REGISTADO,
                 naoVazio(f.peso()) ? TEXTO : FALTA));
     }
 
-    private void ocorrencias(Document doc, List<LinhaOcorrencia> ocorrencias) throws DocumentException {
-        secao(doc, "QUEDAS E DORES NOS ÚLTIMOS " + FichaEmergenciaService.DIAS_OCORRENCIAS + " DIAS");
+    private void ocorrencias(Folha doc, List<LinhaOcorrencia> ocorrencias) throws DocumentException {
+        secao(doc, "OCORRÊNCIAS RECENTES");
+        doc.add(paragrafo("Quedas e vigilâncias fora do normal dos últimos " + FichaEmergenciaService.DIAS_QUEDAS
+                + " dias; dores e restantes vigilâncias dos últimos " + FichaEmergenciaService.DIAS_OCORRENCIAS + ".", PEQUENO));
         if (ocorrencias.isEmpty()) {
-            doc.add(paragrafo("Nenhuma queda ou dor registada.", FALTA));
+            doc.add(paragrafo("Nenhuma registada.", FALTA));
             return;
         }
         for (LinhaOcorrencia o : ocorrencias) {
-            Paragraph p = new Paragraph();
-            p.add(pedaco(o.quando() + "  ", PEQUENO));
-            p.add(pedaco(o.texto(), NEGRITO));
-            if (naoVazio(o.nota())) p.add(pedaco(" — " + o.nota(), TEXTO));
-            p.setSpacingAfter(3);
-            doc.add(p);
+            linha(doc, o.quando() + "  ", o.texto(), o.alerta() ? NEGRITO_ALERTA : NEGRITO, naoVazio(o.nota()) ? " — " + o.nota() : "");
         }
+    }
+
+    private static void linha(Folha doc, String antes, String destaque, Font fonte, String resto) throws DocumentException {
+        Paragraph p = new Paragraph();
+        p.add(pedaco(antes, PEQUENO));
+        p.add(pedaco(destaque, fonte));
+        p.add(pedaco(resto, TEXTO));
+        p.setSpacingAfter(3);
+        p.setKeepTogether(true);
+        doc.add(p);
     }
 
     // ---- Texto: tudo o que se escreve no PDF passa por aqui ---------------------------------------------------
@@ -286,7 +349,8 @@ public class FichaEmergenciaPdf {
 
     // ---- Auxiliares -----------------------------------------------------------------------------------------
 
-    private void secao(Document doc, String titulo) throws DocumentException {
+    private void secao(Folha doc, String titulo) throws DocumentException {
+        if (!doc.cabemMais(120)) doc.newPage();               // o título nunca fica sozinho no fundo da página
         PdfPTable t = tabela(new float[] {1});
         t.setSpacingBefore(10);
         t.setSpacingAfter(3);

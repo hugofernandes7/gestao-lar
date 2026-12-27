@@ -51,6 +51,11 @@ public interface VigilanciaRepository extends JpaRepository<VigilanciaVerificaca
             + "where p.id = :planoId and v.ordem = :ordem and r.anulado = false order by v.feitaEm, v.id")
     List<VigilanciaVerificacao> jaFeitas(Long planoId, int ordem);
 
+    /** As feitas desde um instante (sem registos nem quedas anulados). */
+    @Query("select v from VigilanciaVerificacao v join fetch v.plano p join fetch v.registo r "
+            + "where p.utente.id = :utenteId and p.cancelado = false and r.anulado = false and v.feitaEm >= :desde order by v.feitaEm desc")
+    List<VigilanciaVerificacao> feitasDoUtenteDesde(Long utenteId, Instant desde);
+
     @Query("select v from VigilanciaVerificacao v join fetch v.plano p where v.id = :id")
     Optional<VigilanciaVerificacao> comPlano(Long id);
 }

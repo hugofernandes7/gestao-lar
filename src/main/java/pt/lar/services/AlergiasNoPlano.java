@@ -4,6 +4,7 @@ import java.util.List;
 import java.util.Objects;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import java.util.stream.Stream;
 import pt.lar.models.MedicacaoPlano;
 
 /**
@@ -20,7 +21,11 @@ final class AlergiasNoPlano {
 
     /** As observações (tal como estão escritas) que falam de uma alergia ausente do perfil. */
     static List<String> porPassar(String alergiasDoPerfil, List<MedicacaoPlano> plano) {
-        return plano.stream().map(MedicacaoPlano::getObservacoes).filter(Objects::nonNull)
+        return nasObservacoes(alergiasDoPerfil, plano.stream().map(MedicacaoPlano::getObservacoes));
+    }
+
+    static List<String> nasObservacoes(String alergiasDoPerfil, Stream<String> observacoes) {
+        return observacoes.filter(Objects::nonNull)
                 .filter(o -> falta(alergiasDoPerfil, o)).distinct().toList();
     }
 

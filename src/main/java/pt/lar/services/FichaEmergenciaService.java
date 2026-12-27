@@ -8,8 +8,15 @@ import java.time.Period;
 import java.time.format.DateTimeFormatter;
 import java.text.Normalizer;
 import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
+import java.util.TreeMap;
+import java.util.function.Function;
+import java.util.stream.Collectors;
+import java.util.stream.Stream;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
@@ -20,40 +27,51 @@ import pt.lar.models.FichaEmergenciaEmitida;
 import pt.lar.models.Funcionario;
 import pt.lar.models.LocalDor;
 import pt.lar.models.MedicacaoPlano;
+import pt.lar.models.NivelHidratacao;
+import pt.lar.models.QuantidadeRefeicao;
 import pt.lar.models.Registo;
 import pt.lar.models.TipoRegisto;
 import pt.lar.models.Utente;
 import pt.lar.models.UtenteCondicao;
 import pt.lar.models.UtentePerfil;
 import pt.lar.models.UtilizadorGestao;
+import pt.lar.models.VigilanciaVerificacao;
 import pt.lar.repositories.FichaEmergenciaEmitidaRepository;
 import pt.lar.repositories.MedicacaoPlanoRepository;
 import pt.lar.repositories.RegistoRepository;
 import pt.lar.repositories.UtenteCondicaoRepository;
 import pt.lar.repositories.UtenteRepository;
+import pt.lar.repositories.VigilanciaRepository;
+import pt.lar.services.MedicacaoRecenteService.Retirado;
+import pt.lar.services.MedicacaoRecenteService.TomasFalhadas;
 
 /**
  * Ficha de emergência (INEM): tudo o que uma equipa de emergência precisa de saber sobre o utente (quem é, alergias,
- * condições, medicação e última toma, estado funcional, peso e ocorrências recentes) e nada do dia a dia (banhos,
- * refeições, hidratação, gostos). O que não estiver registado aparece como tal em vez de ser omitido. Cada emissão
+ * condições, medicação atual, alterada e retirada, tomas que falharam, ocorrências e vigilâncias, o que comeu e bebeu,
+ * estado funcional e peso) e nada do dia a dia (banhos, gostos). O que não estiver registado aparece como tal em vez de ser omitido. Cada emissão
  * fica registada (quem, de quem e quando).
  */
 @Service
 public class FichaEmergenciaService {
 
-    /** As quedas e dores dos últimos dias entram na ficha. */
+    /** Dores e vigilâncias normais. */
     public static final int DIAS_OCORRENCIAS = 7;
+    /** Quedas e vigilâncias fora do normal: uma hemorragia craniana pode só dar sinais semanas depois. */
+    public static final int DIAS_QUEDAS = 30;
     public static final String NAO_REGISTADO = "Não registado";
     private static final DateTimeFormatter DATA = DateTimeFormatter.ofPattern("dd/MM/yyyy");
+    private static final DateTimeFormatter DIA_MES = DateTimeFormatter.ofPattern("dd/MM");
 
     /** Um par rótulo/valor (estado funcional). */
     public record Par(String rotulo, String valor) {}
 
     public record LinhaCondicao(String nome, String detalhe, String desde, String notas) {}
 
-    public record LinhaMedicacao(String medicamento, String dose, String horario, String observacoes, String ultimaToma) {}
+    /** {@code alteracoes}: o que mudou há pouco neste medicamento (só na primeira das linhas dele). */
+    public record LinhaMedicacao(String medicamento, String dose, String horario, String observacoes, String ultimaToma, String alteracoes) {}
 
-    public record LinhaOcorrencia(String quando, String texto, String nota) {}
+    /** {@code alerta}: fora do normal ou por fazer. */
+    public record LinhaOcorrencia(String quando, String texto, String nota, boolean alerta) {}
 
     /**
      * Os dados da ficha, já formatados para o PDF. {@code null} (ou lista vazia) significa «não registado»; é o
@@ -66,6 +84,7 @@ public class FichaEmergenciaService {
                                   String contactoTelefone, String medicoAssistente,
                                   String alergias, boolean perfilPreenchido, List<String> alergiasNoPlano,
                                   List<LinhaCondicao> condicoes, List<LinhaMedicacao> medicacao,
+                                  List<Retirado> medicacaoRetirada, List<TomasFalhadas> tomasFalhadas, List<Par> alimentacao,
                                   List<Par> estadoFuncional, String peso,
                                   List<LinhaOcorrencia> ocorrencias, String infoEmergencia) {}
 
@@ -82,6 +101,9 @@ public class FichaEmergenciaService {
     private final FichaEmergenciaEmitidaRepository emitidas;
     private final PerfilService perfis;
     private final PesoService pesos;
+    private final MedicacaoRecenteService medicacaoRecente;
+    private final VigilanciaService vigilancia;
+    private final VigilanciaRepository verificacoes;
     private final LarProperties props;
     private final Formatos fmt;
     private final Regras regras;
@@ -91,6 +113,7 @@ public class FichaEmergenciaService {
     public FichaEmergenciaService(UtenteRepository utentes, UtenteCondicaoRepository condicoes,
                                   MedicacaoPlanoRepository planos, RegistoRepository registos,
                                   FichaEmergenciaEmitidaRepository emitidas, PerfilService perfis, PesoService pesos,
+                                  MedicacaoRecenteService medicacaoRecente, VigilanciaService vigilancia, VigilanciaRepository verificacoes,
                                   LarProperties props, Formatos fmt, Regras regras, Clock clock, FichaEmergenciaPdf pdf) {
         this.utentes = utentes;
         this.condicoes = condicoes;
@@ -99,6 +122,9 @@ public class FichaEmergenciaService {
         this.emitidas = emitidas;
         this.perfis = perfis;
         this.pesos = pesos;
+        this.medicacaoRecente = medicacaoRecente;
+        this.vigilancia = vigilancia;
+        this.verificacoes = verificacoes;
         this.props = props;
         this.fmt = fmt;
         this.regras = regras;
@@ -143,31 +169,82 @@ public class FichaEmergenciaService {
                     outra ? null : c.getDetalhe(), c.getDesde() == null ? null : DATA.format(c.getDesde()), c.getNotas()));
         }
 
+        MedicacaoRecenteService.Alteracoes alteracoes = medicacaoRecente.alteracoes(id);
+        Map<String, List<String>> notas = new HashMap<>(alteracoes.notas());
+        List<MedicacaoPlano> ativos = planos.findAtivosDoUtente(id);
         List<LinhaMedicacao> listaMedicacao = new ArrayList<>();
-        for (MedicacaoPlano p : planos.findAtivosDoUtente(id)) {
+        for (MedicacaoPlano p : ativos) {
             String ultima = ultimaToma(p);
+            List<String> mudou = notas.remove(MedicacaoPlano.chave(p.getMedicamento()));
             listaMedicacao.add(new LinhaMedicacao(p.getMedicamento(), p.getDose(),
-                    p.getHorario().getEtiqueta() + " (" + props.horaDe(p.getHorario()) + ")", p.getObservacoes(), ultima));
+                    p.getHorario().getEtiqueta() + " (" + props.horaDe(p.getHorario()) + ")", p.getObservacoes(), ultima,
+                    mudou == null ? null : String.join(". ", mudou)));
         }
 
-        List<LinhaOcorrencia> ocorrencias = new ArrayList<>();
-        Instant desde = agora.minus(Duration.ofDays(DIAS_OCORRENCIAS));
-        for (Registo r : registos.ocorrenciasDoUtenteDesde(id, desde)) {
-            String texto = r.getTipo() == TipoRegisto.QUEDA
-                    ? "Queda — " + ("COM_LESAO".equals(r.getDetalhe()) ? "com lesão" : "sem lesão")
-                    : "Dor / mal-estar — " + LocalDor.de(r.getDetalhe()).map(LocalDor::getEtiqueta).orElse("outro").toLowerCase();
-            ocorrencias.add(new LinhaOcorrencia(fmt.dataHora(r.getDataHora()), texto, r.getNota()));
-        }
-
-        String peso = pesos.resumo(id).map(p -> p.kg() + " kg (em " + p.quando() + ")").orElse(null);
+        String alergias = perfil.map(UtentePerfil::getAlergias).orElse(null);
+        Stream<String> observacoes = Stream.concat(ativos.stream().map(MedicacaoPlano::getObservacoes),
+                alteracoes.retirados().stream().flatMap(r -> r.observacoes().stream()));
 
         return new FichaEmergencia(fmt.nomeDoLar(), fmt.dataHora(agora), emitidaPor, u.getNome(), u.getQuarto(), idade,
                 nascimento, u.getSexo() == null ? null : u.getSexo().getEtiqueta(), u.getNumeroUtenteSns(),
                 u.getContactoNome(), u.getContactoParentesco(), u.getContactoTelefone(), u.getMedicoAssistente(),
-                perfil.map(UtentePerfil::getAlergias).orElse(null), perfil.isPresent(),
-                AlergiasNoPlano.porPassar(perfil.map(UtentePerfil::getAlergias).orElse(null), planos.findAtivosDoUtente(id)),
-                listaCondicoes, listaMedicacao, perfil.map(this::estadoFuncional).orElse(List.of()), peso,
-                ocorrencias, u.getInfoEmergencia());
+                alergias, perfil.isPresent(),
+                AlergiasNoPlano.nasObservacoes(alergias, observacoes),
+                listaCondicoes, listaMedicacao, alteracoes.retirados(), medicacaoRecente.tomasFalhadas(id), alimentacao(id, agora),
+                perfil.map(this::estadoFuncional).orElse(List.of()), peso(id), ocorrencias(id, agora), u.getInfoEmergencia());
+    }
+
+    /** Quedas, dores e vigilâncias, da mais recente à mais antiga; à cabeça, a vigilância que está por fazer. */
+    private List<LinhaOcorrencia> ocorrencias(Long utenteId, Instant agora) {
+        Instant recente = agora.minus(Duration.ofDays(DIAS_OCORRENCIAS)), desde = agora.minus(Duration.ofDays(DIAS_QUEDAS));
+        TreeMap<Instant, List<LinhaOcorrencia>> porHora = new TreeMap<>(Comparator.reverseOrder());
+        for (VigilanciaVerificacao v : verificacoes.feitasDoUtenteDesde(utenteId, desde)) {
+            if (!v.isAlerta() && v.getFeitaEm().isBefore(recente)) continue;
+            porHora.computeIfAbsent(v.getFeitaEm(), k -> new ArrayList<>()).add(new LinhaOcorrencia(fmt.dataHora(v.getFeitaEm()),
+                    v.getRegisto().getDescricao() + " após queda — consciente e orientado: " + (Boolean.TRUE.equals(v.getConscienteOrientado()) ? "sim" : "NÃO")
+                            + " · " + VigilanciaService.textoDor(v.getDor()) + " · " + VigilanciaService.textoMove(v.getMoveComoHabitual()), null, v.isAlerta()));
+        }
+        for (Registo r : registos.ocorrenciasDoUtenteDesde(utenteId, desde)) {
+            boolean queda = r.getTipo() == TipoRegisto.QUEDA;
+            if (!queda && r.getDataHora().isBefore(recente)) continue;
+            String texto = queda ? "Queda — " + ("COM_LESAO".equals(r.getDetalhe()) ? "com lesão" : "sem lesão")
+                    : "Dor / mal-estar — " + LocalDor.de(r.getDetalhe()).map(LocalDor::getEtiqueta).orElse("outro").toLowerCase();
+            porHora.computeIfAbsent(r.getDataHora(), k -> new ArrayList<>())
+                    .add(new LinhaOcorrencia(fmt.dataHora(r.getDataHora()), texto, r.getNota(), false));
+        }
+        List<LinhaOcorrencia> linhas = new ArrayList<>();
+        vigilancia.proxima(utenteId).filter(p -> p.emAtraso() && p.prevista().isAfter(desde)).ifPresent(p -> linhas.add(new LinhaOcorrencia(
+                fmt.dataHora(p.prevista()), "Vigilância " + p.ordem() + " de " + p.total() + " após queda — prevista e POR FAZER", null, true)));
+        porHora.values().forEach(linhas::addAll);
+        return linhas;
+    }
+
+    /** A última refeição que comeu (com quanto e quando) e o que comeu e bebeu hoje e ontem. */
+    private List<Par> alimentacao(Long utenteId, Instant agora) {
+        List<Registo> refeicoes = registos.findTop15ByUtenteIdAndTipoAndAnuladoFalseOrderByDiaDesc(utenteId, TipoRegisto.REFEICAO).stream()
+                .sorted(Comparator.comparing(Registo::getDia).thenComparing(Registo::getRefeicao)).toList();
+        List<Registo> liquidos = registos.findTop15ByUtenteIdAndTipoAndAnuladoFalseOrderByDiaDesc(utenteId, TipoRegisto.HIDRATACAO).stream()
+                .sorted(Comparator.comparing(Registo::getDia).thenComparing(Registo::getMomento)).toList();
+        String ultima = refeicoes.stream().filter(r -> !QuantidadeRefeicao.RECUSOU.name().equals(r.getDetalhe()))
+                .reduce((a, b) -> b).map(r -> RefeicaoService.texto(r) + " (registada em " + fmt.dataHora(r.getDataHora()) + ")").orElse(null);
+        LocalDate hoje = regras.diaDaMedicacao(agora);
+        return List.of(new Par("Última refeição que comeu", ultima),
+                new Par("Refeições (ontem e hoje)", ontemEHoje(refeicoes, hoje, RefeicaoService::texto)),
+                new Par("Líquidos (ontem e hoje)", ontemEHoje(liquidos, hoje, r -> r.getMomento().getEtiqueta() + ": "
+                        + NivelHidratacao.de(r.getDetalhe()).map(NivelHidratacao::getEtiqueta).orElse("—"))));
+    }
+
+    private static String ontemEHoje(List<Registo> registos, LocalDate hoje, Function<Registo, String> texto) {
+        return Stream.of(hoje.minusDays(1), hoje).map(dia -> DIA_MES.format(dia) + " — " + registos.stream()
+                        .filter(r -> r.getDia().equals(dia)).map(texto).reduce((a, b) -> a + ", " + b).orElse("nada registado"))
+                .collect(Collectors.joining("\n"));
+    }
+
+    private String peso(Long utenteId) {
+        return pesos.resumo(utenteId).map(p -> p.kg() + " kg (em " + p.quando() + ")"
+                + (p.variacao() == null ? "" : ". Variação: " + p.variacao())
+                + (pesos.perdaDePeso(utenteId) ? ". PERDA DE PESO superior a " + props.peso().perdaPercentagem().stripTrailingZeros().toPlainString().replace('.', ',')
+                        + " % em " + props.peso().perdaDias() + " dias" : "")).orElse(null);
     }
 
     /**
@@ -204,7 +281,7 @@ public class FichaEmergenciaService {
     }
 
     private String quandoFoiAToma(Registo r) {
-        return fmt.dataHora(r.getDataHora()) + (r.getRegistadoEm() != null ? " (hora prevista)" : "");
+        return medicacaoRecente.quandoFoi(r);
     }
 
     /** Estado funcional e de comunicação (o que importa a quem vai tratar e transportar); sem gostos nem tratamento. */
